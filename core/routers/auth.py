@@ -9,11 +9,15 @@ Endpoints:
 - POST /api/v1/auth/forgot-password
 - POST /api/v1/auth/reset-password
 """
+import os
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
-from core.database import get_db, SessionLocal
+from core.database import get_db
+from core.middleware.rate_limit import check_rate_limit
 from core.models.user import User, UserRole
 from core.services.auth_service import (
     authenticate_user,
@@ -21,12 +25,11 @@ from core.services.auth_service import (
     create_user,
     generate_password_reset_token,
     hash_password,
-    revoke_refresh_token,
     reset_password,
+    revoke_refresh_token,
     validate_refresh_token,
 )
 from core.services.token_service import create_access_token, decode_token_user_id
-from core.middleware.rate_limit import check_rate_limit
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -189,9 +192,10 @@ def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
 def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     check_rate_limit(request)
     """Request password reset email — never leaks token; always same message."""
-    token = generate_password_reset_token(db, payload.email)
-    # In production, send email via background task if token is not None.
-    # The token is NOT returned to the caller for security.
+    # Creates (and stores) a hashed reset token for the address when it exists.
+    # Plug a transactional-email adapter in here to deliver the link; the token
+    # is deliberately never returned to the caller and never logged.
+    generate_password_reset_token(db, payload.email)
     # We intentionally return the same message regardless of whether the email exists.
     return {"message": "If an account with that email exists, a password reset link has been sent."}
 
@@ -241,26 +245,43 @@ class BootstrapAdminRequest(BaseModel):
 
 @router.post("/bootstrap-admin")
 def bootstrap_admin(request: Request, db: Session = Depends(get_db)):
-    """Create or promote admin@gmail.com to ADMIN.
+    """One-time admin provisioning for a fresh deployment.
 
-    Works only when no ADMIN exists yet — after that it is a no-op and
-    returns 409. This lets a deployed empty DB recover without SSH/SQL.
+    Security model (commercial release):
+
+    * Only works while the database has no ADMIN at all — afterwards it always
+      returns 409.
+    * Requires the deployment secret `BOOTSTRAP_TOKEN` (set in the environment
+      by the operator). Without a configured token the endpoint is disabled
+      (404) instead of falling back to a public default password.
+    * The created/promoted account uses SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD,
+      never a hard-coded credential.
+
+    For a normal installation you do not need this endpoint: `python -m
+    scripts.seed` creates the first admin. It exists so a hosted instance whose
+    database was wiped can be recovered without shell access.
     """
     check_rate_limit(request)
+
+    expected = os.getenv("BOOTSTRAP_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not available")
+
     existing_admin = db.query(User).filter(User.role == UserRole.ADMIN).first()
     if existing_admin:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Admin already exists")
 
-    target_email = "admin@gmail.com"
-    target_password = "admin123"
+    provided = request.headers.get("X-Bootstrap-Token", "")
+    if not provided or not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid bootstrap token")
 
-    # Try to parse optional JSON body if provided (optional promotion of custom email)
-    try:
-        import json as _json
-        body = _json.loads(request.headers.get("X-Bootstrap-Body", "") or "{}")
-    except Exception:
-        body = {}
-    # Also try to read JSON body without failing if empty — FastAPI already consumed? So just use defaults.
+    target_email = os.getenv("SEED_ADMIN_EMAIL", "admin@gmail.com").strip().lower()
+    target_password = os.getenv("SEED_ADMIN_PASSWORD", "")
+    if not target_password:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Set SEED_ADMIN_PASSWORD before provisioning an admin",
+        )
 
     user = db.query(User).filter(User.email == target_email).first()
     if user:
@@ -271,12 +292,11 @@ def bootstrap_admin(request: Request, db: Session = Depends(get_db)):
         db.refresh(user)
         return {"message": f"Promoted {user.email} to admin", "user": {"id": user.id, "email": user.email, "role": user.role}}
 
-    # Create fresh admin
     user = User(
         email=target_email,
         password_hash=hash_password(target_password),
-        full_name="Admin",
-        phone="01700000000",
+        full_name=os.getenv("SEED_ADMIN_NAME", "Admin"),
+        phone=os.getenv("SEED_ADMIN_PHONE", "01700000000"),
         role=UserRole.ADMIN,
         is_active=True,
     )
@@ -318,5 +338,7 @@ def seed_database(request: Request, db: Session = Depends(get_db)):
         from scripts.seed import seed as _seed
         _seed()
         return {"message": "Database seeded successfully"}
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Seed failed: {e}")
+    except Exception:
+        _logger = __import__("logging").getLogger("techcommerce.auth")
+        _logger.exception("seed endpoint failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Seed failed")

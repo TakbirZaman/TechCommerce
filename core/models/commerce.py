@@ -157,6 +157,36 @@ class Payment(Base):
     order: Mapped["Order"] = relationship(back_populates="payment")
 
 
+class InventoryTransactionType(str, enum.Enum):
+    RESTOCK = "restock"
+    SALE = "sale"
+    RETURN = "return"
+    ADJUSTMENT = "adjustment"
+    DAMAGE = "damage"
+    RESERVATION = "reservation"
+    RELEASE = "release"
+
+
+class InventoryTransaction(Base):
+    """Auditable stock ledger — every stock change must go through this (spec section 8)."""
+    __tablename__ = "inventory_transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True, nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)  # signed delta
+    transaction_type: Mapped[InventoryTransactionType] = mapped_column(
+        Enum(InventoryTransactionType, native_enum=False), nullable=False
+    )
+    resulting_stock: Mapped[int] = mapped_column(Integer, nullable=False)
+    performed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    product: Mapped["Product"] = relationship("Product")
+    performed_by: Mapped["User | None"] = relationship("User")
+
+
 class DeliveryZone(Base):
     """Zone-based delivery charges."""
     __tablename__ = "delivery_zones"

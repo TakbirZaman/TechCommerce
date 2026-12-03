@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: 'standalone',
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'picsum.photos' },
@@ -30,3 +31,13 @@ const nextConfig = {
   },
 };
 module.exports = nextConfig;
+
+// Cloudflare dev helper — only runs via `next dev`, not in production build.
+// Use require to avoid ESM/CJS mix (`module.exports` is CJS).
+if (process.env.NODE_ENV !== 'production') {
+  try {
+    require('@opennextjs/cloudflare').initOpenNextCloudflareForDev();
+  } catch (_) {
+    // optional dev dependency — ignore if not installed
+  }
+}

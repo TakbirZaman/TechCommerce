@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from core.database import get_db
-from core.models.pc_builder import PCBuild, PCBuildComponent, CompatibilityRule
+from core.models.pc_builder import PCBuild, PCBuildComponent
 from core.models.specification import Product
 
 router = APIRouter(prefix="/api/v1/pc-builder", tags=["pc-builder"])

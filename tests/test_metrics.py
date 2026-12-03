@@ -1,4 +1,3 @@
-import math
 
 from ml.evaluation.metrics import (
     hit_rate_at_k,

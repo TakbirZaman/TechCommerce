@@ -11,11 +11,10 @@ Usage:
 Requires ICECAT_API_KEY environment variable (get from https://icecat.com)
 """
 import argparse
+import hashlib
 import os
 import re
 import sys
-import time
-import hashlib
 from typing import Optional
 
 import httpx
@@ -28,9 +27,7 @@ from core.models.specification import (
     Product,
     ProductImage,
     ProductSpecification,
-    SpecificationTemplate,
 )
-
 
 # Icecat API config
 ICECAT_API_KEY = os.getenv("ICECAT_API_KEY", "")

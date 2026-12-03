@@ -4,15 +4,16 @@ Authentication Service
 Handles: Register, Login, Refresh Token, Logout, Forgot Password
 Requires bcrypt — fails fast if not installed (no SHA256 fallback).
 """
+import hashlib
+import os
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Optional
 
-import hashlib
-import secrets
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.models.user import User, RefreshToken, UserRole
+from core.models.user import RefreshToken, User, UserRole
 
 try:
     import bcrypt  # type: ignore
@@ -61,18 +62,21 @@ def create_user(
 ) -> User:
     """Create a new user.
 
-    Bootstrap: if no admin exists yet, the first user OR any user registering
-    as admin@gmail.com is promoted to ADMIN so the deployed instance can
-    recover from an empty DB without manual SQL.
+    Bootstrap: when the database has no admin yet, a registration for the email
+    configured in ADMIN_BOOTSTRAP_EMAIL (default admin@gmail.com — the seeded
+    demo account) is promoted to ADMIN. This lets a fresh deployment recover
+    from an empty DB without manual SQL while keeping the promotion restricted
+    to one known address.
     """
     existing = db.execute(select(User).where(User.email == email.lower())).scalar_one_or_none()
     if existing:
         raise ValueError("Email already registered")
     
-    # Bootstrap admin if none exists — only canonical admin email auto-promotes
+    # Bootstrap admin if none exists — only the configured bootstrap email auto-promotes
     has_admin = db.execute(select(User).where(User.role == UserRole.ADMIN)).scalar_one_or_none()
     effective_role = role
-    if has_admin is None and email.lower() == "admin@gmail.com":
+    bootstrap_email = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "admin@gmail.com").strip().lower()
+    if has_admin is None and bootstrap_email and email.lower() == bootstrap_email:
         effective_role = UserRole.ADMIN
     
     user = User(

@@ -16,12 +16,12 @@ import pytest  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
-from core.database import Base  # noqa: E402
 import core.models.catalog  # noqa: F401,E402  (registers table metadata)
 import core.models.commerce  # noqa: F401,E402  (FK targets: users, orders, ...)
 import core.models.pc_builder  # noqa: F401,E402
 import core.models.specification  # noqa: F401,E402
 import core.models.user  # noqa: F401,E402  (FK target: users)
+from core.database import Base  # noqa: E402
 from core.models.catalog import Brand, Category  # noqa: E402
 from core.models.specification import Product, ProductSpecification  # noqa: E402
 from core.services.ai_search import search_products  # noqa: E402

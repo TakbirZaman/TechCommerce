@@ -1,9 +1,7 @@
 node_modules/
-.env
 dist/
 build/
 *.log
-.DS_Store
 
 # Python
 __pycache__/
@@ -23,6 +21,28 @@ scripts/.scrape_cache/
 # Build artifacts
 *.pyc
 __pycache__/
+dist/
+*.tsbuildinfo
+frontend/tsconfig.tsbuildinfo
 
 # Local env overrides (machine-specific, never commit)
 .env*.local
+.env
+
+# Database dumps — never commit (contain all users/orders)
+*.dump
+*.sql
+database_export.json
+techcommerce.db
+commerce_db_backup.dump
+techcommerce_postgres.sql
+techcommerce_sqlite_dump.sql
+
+# Env files in frontend
+frontend/.env.production
+frontend/.env.development
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vercel

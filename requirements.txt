@@ -1,53 +1,52 @@
-# SQLite is in the Python standard library — no extra driver needed.
-# For live Postgres dumps: pip install "psycopg[binary]" separately.
+# =============================================================================
+# TechCommerce — runtime requirements (what the app needs to run)
+#
+# Python 3.11 or 3.12 (see .python-version). These are the packages imported by
+# `main.py` and the `core/` package while serving requests.
+#
+# Optional extras live in requirements-optional.txt:
+#   - ML ranking/advisory experiments (ml/) and their tests
+#   - Celery + Redis background jobs
+#   - S3/R2 object storage, scraping, PDF-only paths that need extra libs
+# =============================================================================
 
-# Core ML
-numpy==1.26.4
-pandas==2.2.2
-scikit-learn==1.4.2
-xgboost==2.0.3
-
-# API
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
+# --- API ---------------------------------------------------------------------
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
 gunicorn==22.0.0
 pydantic>=2.7,<3
 python-multipart==0.0.9
 
-# Database — SQLite is built-in (no driver needed). Postgres enabled for prod.
+# --- Database ----------------------------------------------------------------
+# SQLite ships with Python (no driver needed). Postgres driver is included so a
+# buyer can switch DATABASE_URL without installing anything else.
 sqlalchemy>=2.0,<3
 alembic==1.13.2
 psycopg[binary]==3.1.13
 
-# Storage
-boto3==1.34.0
-
-# Payments / HTTP
-httpx==0.27.2
-requests==2.32.3
-
-# Auth
+# --- Auth --------------------------------------------------------------------
 bcrypt==4.1.3
 passlib[bcrypt]==1.7.4
 python-jose[cryptography]==3.3.0
 email-validator==2.2.0
 
-# Async jobs
+# --- HTTP / payments ---------------------------------------------------------
+httpx==0.27.2
+requests==2.32.3
+
+# --- Observability -----------------------------------------------------------
+sentry-sdk==2.14.0
+
+# --- Background jobs (docker-compose runs a celery worker + beat) -----------
 celery==5.4.0
 redis==5.0.5
 
-# Observability
-sentry-sdk==2.14.0
-
-# Testing
-pytest==8.3.2
-pytest-asyncio==0.23.7
-
-# PDF
+# --- PDF invoices (advertised feature: /api/v1/invoices) -------------------
 reportlab==4.1.0
 
-# Scraping (scripts/scrape_bd.py)
-beautifulsoup4==4.12.3
-
-# Env loading (local dev)
+# --- Env loading -------------------------------------------------------------
 python-dotenv==1.0.1
+
+# --- Testing -----------------------------------------------------------------
+pytest==8.3.2
+pytest-asyncio==0.23.7

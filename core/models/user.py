@@ -6,7 +6,7 @@ Roles: customer, admin, super_admin
 import enum
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.database import Base
@@ -14,6 +14,7 @@ from core.database import Base
 
 class UserRole(str, enum.Enum):
     CUSTOMER = "customer"
+    EMPLOYEE = "employee"
     ADMIN = "admin"
     SUPER_ADMIN = "super_admin"
 

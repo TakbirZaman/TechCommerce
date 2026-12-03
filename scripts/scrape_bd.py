@@ -32,12 +32,11 @@ import argparse
 import hashlib
 import html as html_mod
 import json
-import os
 import re
 import sys
 import time
 from pathlib import Path
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urljoin, urlparse
 
 import httpx
 

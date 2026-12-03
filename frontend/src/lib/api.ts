@@ -189,6 +189,7 @@ export const catalog = {
     sort?: string;
     page?: number;
     page_size?: number;
+    paginate?: number;
   }) => {
     const searchParams = new URLSearchParams();
     if (params) {
@@ -199,7 +200,9 @@ export const catalog = {
       });
     }
     const query = searchParams.toString();
-    return fetchAPI<any[]>(`/api/v1/catalog/products${query ? `?${query}` : ''}`);
+    return fetchAPI<any>(`/api/v1/catalog/products${query ? `?${query}` : ''}`).then((res: any) =>
+      Array.isArray(res) ? res : res.products ?? res
+    );
   },
   
   product: (slug: string) => fetchAPI<any>(`/api/v1/catalog/products/${slug}`),
@@ -355,6 +358,7 @@ export const admin = {
         if (value !== undefined) searchParams.set(key, String(value));
       });
     }
+    // Include pagination meta for admin table
     return fetchAPI<{ products: any[]; total: number; page: number; page_size: number }>(`/api/v1/admin/products?${searchParams.toString()}`);
   },
   

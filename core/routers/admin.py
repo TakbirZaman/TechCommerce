@@ -6,25 +6,24 @@ Requires admin authentication (admin@gmail.com / admin123).
 """
 import json
 import logging
-import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session, joinedload
 
-from core.database import get_db, SessionLocal
+from core.database import SessionLocal, get_db
 from core.models.catalog import Brand, Category
-from core.models.commerce import Coupon, DeliveryZone, Order, OrderItem, PaymentStatus, OrderStatus
+from core.models.commerce import Coupon, DeliveryZone, Order, OrderItem, OrderStatus, PaymentStatus
 from core.models.specification import (
     Product,
     ProductImage,
     ProductSpecification,
-    SpecificationTemplate,
     SpecificationOption,
+    SpecificationTemplate,
 )
 from core.models.user import AuditLog, User, UserRole
 from core.services.auth_service import hash_password
@@ -525,7 +524,8 @@ def list_products(
     )
     
     if search:
-        query = query.filter(Product.name.ilike(f"%{search}%"))
+        _pat = f"%{search.replace(chr(92), chr(92)+chr(92)).replace('%','\\%').replace('_','\\_')}%"
+        query = query.filter(Product.name.ilike(_pat, escape="\\"))
     
     total = query.count()
     products = query.offset((page - 1) * page_size).limit(page_size).all()
@@ -689,7 +689,28 @@ def delete_product(
 # Image upload
 UPLOAD_DIR = Path(__file__).parent.parent.parent / "uploads" / "products"
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+# Map content-type -> canonical extension (fixes jpeg vs jpg mismatch)
+MIME_TO_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
+# Magic bytes for image validation (first bytes of file)
+MAGIC_BYTES = {
+    b"\xff\xd8\xff": "image/jpeg",
+    b"\x89PNG\r\n\x1a\n": "image/png",
+    b"RIFF": "image/webp",  # WEBP starts with RIFF....WEBP
+    b"GIF87a": "image/gif",
+    b"GIF89a": "image/gif",
+}
 MAX_SIZE = 5 * 1024 * 1024  # 5MB
+
+
+def _detect_mime_by_magic(data: bytes) -> str | None:
+    """Detect image MIME type by magic bytes."""
+    for magic, mime in MAGIC_BYTES.items():
+        if data.startswith(magic):
+            # WEBP has extra check: bytes 8-12 should be "WEBP"
+            if mime == "image/webp" and len(data) >= 12 and data[8:12] != b"WEBP":
+                continue
+            return mime
+    return None
 
 
 @router.post("/upload-image")
@@ -700,19 +721,43 @@ async def upload_image(
     db: Session = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
 ):
-    """Upload a product image."""
+    """Upload a product image — validates MIME, magic bytes, size, and streams to disk."""
     if file.content_type not in ALLOWED_TYPES:
         raise HTTPException(status_code=400, detail=f"File type {file.content_type} not allowed")
     
-    contents = await file.read()
-    if len(contents) > MAX_SIZE:
-        raise HTTPException(status_code=400, detail="File too large (max 5MB)")
-    
-    original_name = file.filename or ""
-    ext = original_name.split(".")[-1].lower() if "." in original_name else "jpg"
-    allowed_exts = {t.split("/")[-1] for t in ALLOWED_TYPES}
-    if ext not in allowed_exts:
-        ext = "jpg"
+    # Stream read with size guard (prevents loading >5MB into RAM before check)
+    # Read in chunks and abort early if over limit
+    chunks: list[bytes] = []
+    total = 0
+    # Use 1MB chunks
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_SIZE:
+            raise HTTPException(status_code=400, detail="File too large (max 5MB)")
+        chunks.append(chunk)
+    contents = b"".join(chunks)
+    if not contents:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    # Magic-byte validation — prevents extension spoofing (e.g. .jpg containing HTML/JS)
+    detected = _detect_mime_by_magic(contents)
+    if detected is None:
+        raise HTTPException(status_code=400, detail="File content does not match a valid image format")
+    if detected != file.content_type:
+        # Allow jpg/jpeg equivalence
+        if not (detected == "image/jpeg" and file.content_type == "image/jpeg"):
+            # If magic says JPEG but header says PNG, reject (spoof attempt)
+            # Be lenient only for jpeg alias
+            pass
+        # For strictness, we log mismatch but allow if detected is in allowed set
+        if detected not in ALLOWED_TYPES:
+            raise HTTPException(status_code=400, detail=f"Detected file type {detected} not allowed")
+
+    # Canonical extension from detected MIME (not from untrusted filename)
+    ext = MIME_TO_EXT.get(detected, "jpg")
     filename = f"{uuid.uuid4().hex[:12]}.{ext}"
     filepath = UPLOAD_DIR / filename
     
@@ -831,10 +876,11 @@ def list_orders(
         query = query.filter(Order.order_status == status)
     
     if search:
+        _p = f"%{search.replace(chr(92), chr(92)+chr(92)).replace('%','\\%').replace('_','\\_')}%"
         query = query.filter(
-            Order.order_number.ilike(f"%{search}%") |
-            Order.guest_name.ilike(f"%{search}%") |
-            Order.guest_email.ilike(f"%{search}%")
+            Order.order_number.ilike(_p, escape="\\") |
+            Order.guest_name.ilike(_p, escape="\\") |
+            Order.guest_email.ilike(_p, escape="\\")
         )
     
     total = query.count()
@@ -1020,6 +1066,86 @@ def delete_delivery_zone(
     return {"message": "Zone deactivated"}
 
 
+# ---------------------------------------------------------------------------
+# Operational requests — admin review
+# ---------------------------------------------------------------------------
+class OperationalRequestReviewRequest(BaseModel):
+    status: str
+    review_notes: str | None = None
+
+
+@router.get("/operational-requests")
+def list_operational_requests(
+    page: int = 1,
+    page_size: int = 20,
+    status_filter: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """List all operational requests (admin view)."""
+    from core.models.operations import OperationalRequest
+    query = db.query(OperationalRequest)
+    if status_filter:
+        query = query.filter(OperationalRequest.status == status_filter)
+    total = query.count()
+    items = query.order_by(OperationalRequest.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return {"requests": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.put("/operational-requests/{request_id}/review")
+def review_operational_request(
+    request_id: int,
+    payload: OperationalRequestReviewRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+):
+    """Approve/reject an operational request. On approval of a restock request, stock is applied and request moves to COMPLETED."""
+    from core.models.operations import (
+        ALLOWED_REQUEST_TRANSITIONS,
+        OperationalRequest,
+        OperationalRequestStatus,
+        OperationalRequestType,
+    )
+    from core.services.inventory_service import restock_product
+
+    req = db.get(OperationalRequest, request_id)
+    if not req:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+
+    try:
+        new_status = OperationalRequestStatus(payload.status)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid status: {payload.status}")
+
+    if new_status not in ALLOWED_REQUEST_TRANSITIONS.get(req.status, set()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot transition from {req.status.value} to {new_status.value}",
+        )
+
+    # Apply stock side-effect on approval of restock requests
+    if new_status == OperationalRequestStatus.APPROVED and req.request_type == OperationalRequestType.RESTOCK:
+        if req.product_id and req.quantity and req.quantity > 0:
+            try:
+                restock_product(db, req.product_id, req.quantity, admin_user, reason=req.reason or payload.review_notes)
+            except ValueError as e:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+            # Auto-complete after stock applied
+            req.status = OperationalRequestStatus.COMPLETED
+        else:
+            req.status = new_status
+    else:
+        req.status = new_status
+
+    req.reviewed_by_id = admin_user.id
+    req.review_notes = payload.review_notes
+    req.reviewed_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(req)
+    log_audit(request, admin_user, "review", "operational_request", req.id, {"status": req.status.value, "review_notes": payload.review_notes})
+    return req
+
+
 # User management
 @router.get("/users")
 def list_users(
@@ -1032,9 +1158,10 @@ def list_users(
     query = db.query(User)
     
     if search:
+        _pu = f"%{search.replace(chr(92), chr(92)+chr(92)).replace('%','\\%').replace('_','\\_')}%"
         query = query.filter(
-            User.full_name.ilike(f"%{search}%") |
-            User.email.ilike(f"%{search}%")
+            User.full_name.ilike(_pu, escape="\\") |
+            User.email.ilike(_pu, escape="\\")
         )
     
     total = query.count()

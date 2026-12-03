@@ -5,6 +5,66 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] — 2026-12-03 — Commercial release
+
+First packaged, commercially distributable release. Verified with a clean
+Python 3.12 install from `requirements.txt`: seed from an empty database,
+serve the API, and complete a guest checkout with a coupon, an invoice and
+order tracking.
+
+### Fixed
+- **Checkout crashed with HTTP 500 whenever a coupon was applied.** SQLite
+  returns naive `datetime` values while validation compared them against
+  `datetime.now(UTC)`, raising `TypeError: can't compare offset-naive and
+  offset-aware datetimes`. Stored timestamps are now normalized to UTC before
+  comparison (`_as_utc` in `core/routers/commerce.py`). Coupon expiry, start
+  window, usage limit, minimum order and discount caps are covered by
+  `tests/test_coupons.py` (8 tests).
+- **500 responses leaked internals.** Every unhandled exception returned the
+  exception text and a traceback to the caller (file paths, SQL, library
+  versions). Responses are now `{"detail": "Internal server error"}`; details
+  appear only when `DEBUG=true` and full tracebacks always go to the server
+  log (`core/services/error_reporting.py`).
+- **`POST /api/v1/auth/bootstrap-admin` was an unauthenticated backdoor** that
+  created/promoted `admin@gmail.com` with the public password `admin123`. It
+  now requires `BOOTSTRAP_TOKEN`, is disabled (404) when unset, only acts while
+  no admin exists, and uses `SEED_ADMIN_*` credentials.
+- Lint gate: 98 ruff violations (CI red) resolved; `ruff check .` is clean.
+- README corrections: seeded coupons (`TECH10`, `WELCOME500`, `GAMING15`,
+  `FREESHIP`, `FESTIVE20`), seed module path (`python -m scripts.seed`), and
+  catalog size stated per seed configuration.
+
+### Changed
+- `requirements.txt` trimmed to what the app, Docker image and Celery worker
+  actually need; ML/scraper/S3 extras moved to `requirements-optional.txt`.
+  `celery`, `redis` and `reportlab` stay in the runtime set because
+  `docker-compose.yml` and the advertised PDF invoices require them.
+- Demo admin credentials are configurable via `SEED_ADMIN_EMAIL` /
+  `SEED_ADMIN_PASSWORD`, with a startup warning while the demo password is in
+  use. Admin bootstrap promotion honours `ADMIN_BOOTSTRAP_EMAIL`.
+- `main.py`: removed the deprecated `on_event("startup")` handler and the
+  per-request "does the products table exist" probe. Both duplicated the
+  lifespan init and added a schema check to every request.
+- `render.yaml`: documents `SEED_ADMIN_*` and sets `DEBUG=false`.
+- `tests/test_train_ranker.py` skips cleanly when the optional ML packages are
+  not installed.
+
+### Added
+- `LICENSE` (MIT), matching the licence already declared in the README.
+- `requirements-optional.txt`.
+- `tests/test_release_hardening.py` (9 tests) — error-body safety, configurable
+  admin bootstrap, seed-from-environment.
+- `tests/test_coupons.py` (8 tests).
+
+### Verification
+- `pytest -q`: **229 passed, 1 skipped** in a clean Python 3.12 venv built from
+  `requirements.txt`.
+- `ruff check .`: clean.
+- `npm run build` (frontend): 22 routes.
+- Clean install: seed → 1,089 products, 3,021 reviews, 5 coupons, 48 sample
+  orders; API smoke test green (health, catalog, AI search, advisor, auth,
+  admin RBAC, cart → checkout → coupon → invoice → tracking).
+
 ## [Unreleased]
 
 ### Added

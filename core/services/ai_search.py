@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from sqlalchemy import and_, exists, func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import joinedload
 
 # ---------------------------------------------------------------------------
@@ -61,7 +61,7 @@ USE_CASES = {
                r"\bvalorant\b", r"\bpubg\b", r"\bcsgo\b", r"\bdota\b"],
     "office": [r"\boffice\b", r"\bwork\b(?!station)", r"\bbusiness\b",
                r"\bproductivity\b", r"\bmeetings?\b", r"\bexcel\b"],
-    "student": [r"\bstudent\b", r"\bstudy\b", r"\bcollege\b",
+    "student": [r"\bstudents?\b", r"\bstudy\b", r"\bstudies\b", r"\bcollege\b",
                 r"\buniversity\b", r"\bschool\b", r"\bclass\b"],
     "content_creation": [r"\bcontent\s*creation\b", r"\bediting\b",
                          r"\bvideo\s*edit\b", r"\bphoto\s*edit\b",
@@ -153,18 +153,18 @@ SPEC_PATTERNS = [
     (re.compile(r"\bi([3579])\b(?!\d)"),
      lambda m: ("cpu", f"i{m.group(1)}")),
     # Refresh rate: "144hz"
-    (re.compile(rf"\b(\d{{2,3}})\s*hz\b"),
+    (re.compile(r"\b(\d{2,3})\s*hz\b"),
      lambda m: ("refresh_hz", int(m.group(1)))),
     # Screen size: "27 inch", '27"', "27in"
-    (re.compile(rf"\b(\d{{2}}(?:\.\d+)?)\s*(?:inch(?:es)?|in|\u2033|\")\b"),
+    (re.compile(r"\b(\d{2}(?:\.\d+)?)\s*(?:inch(?:es)?|in|\u2033|\")\b"),
      lambda m: ("size_inch", float(m.group(1)))),
     # Panel type: "oled", "qled", "ips"
     (re.compile(r"\b(oled|qled|ips)\b"),
      lambda m: ("panel", m.group(1))),
     # Battery: "8 hours battery", "battery 10 hours"
-    (re.compile(rf"\b(\d{{1,2}})\s*(?:hours?|hrs?)\s*(?:of\s*)?battery\b"),
+    (re.compile(r"\b(\d{1,2})\s*(?:hours?|hrs?)\s*(?:of\s*)?battery\b"),
      lambda m: ("battery_hours", int(m.group(1)))),
-    (re.compile(rf"\bbattery\s*(?:life\s*)?(?:of\s*)?(\d{{1,2}})\s*(?:hours?|hrs?)\b"),
+    (re.compile(r"\bbattery\s*(?:life\s*)?(?:of\s*)?(\d{1,2})\s*(?:hours?|hrs?)\b"),
      lambda m: ("battery_hours", int(m.group(1)))),
 ]
 

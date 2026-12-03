@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from core.database import get_db
 from core.models.catalog import Brand, Category
-from core.models.comparison import Comparison, ComparisonItem, MAX_COMPARISON_ITEMS
+from core.models.comparison import MAX_COMPARISON_ITEMS, Comparison, ComparisonItem
 from core.models.specification import Product, SpecificationTemplate
 
 router = APIRouter(prefix="/api/v1/compare", tags=["comparison"])

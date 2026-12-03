@@ -5,16 +5,14 @@ Natural language product recommendations.
 User writes: "Suggest a laptop under 100k for programming"
 AI extracts requirements and recommends products.
 """
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
-from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from core.database import get_db
 from core.models.advisor import AIRecommendation, UserEvent
-from core.models.catalog import Brand, Category
+from core.models.catalog import Category
 from core.models.specification import Product
 
 router = APIRouter(prefix="/api/v1/advisor", tags=["advisor"])
@@ -55,83 +53,50 @@ class AdvisorResponse(BaseModel):
     message: str
 
 
-# Simple keyword extraction (no LLM needed initially)
+# Requirement extraction — delegates to ai_search.parse_query for consistent
+# budget parsing (including budget_min via "between X and Y" ranges).
 def extract_requirements(query: str) -> ExtractedRequirements:
     """
     Extract requirements from natural language query.
-    
-    Simple rule-based extraction:
-    - Budget: "under 100k", "below 50000", etc.
-    - Category: "laptop", "phone", "monitor", etc.
-    - Use case: "programming", "gaming", "editing", etc.
+
+    Uses core.services.ai_search.parse_query for budget parsing so
+    budget_min is correctly populated (e.g. "between 100k and 150k").
+    Falls back to simple keyword maps for category/use_case aliasing
+    to keep advisor's own category vocabulary (e.g. "desktop" for pc).
     """
-    query_lower = query.lower()
-    
-    # Extract budget
-    budget_max = None
-    budget_min = None
-    
-    # Common budget patterns
-    import re
-    budget_patterns = [
-        r"under\s+(\d+)k",
-        r"below\s+(\d+)k",
-        r"less\s+than\s+(\d+)k",
-        r"budget\s+(?:of\s+)?(\d+)k",
-        r"under\s+(\d+)",
-        r"below\s+(\d+)",
-        r"less\s+than\s+(\d+)",
-    ]
-    
-    for pattern in budget_patterns:
-        match = re.search(pattern, query_lower)
-        if match:
-            amount = float(match.group(1))
-            # If amount is in thousands (e.g., "100k")
-            if "k" in pattern:
-                amount *= 1000
-            budget_max = amount
-            break
-    
-    # Extract category
-    category = None
-    category_keywords = {
-        "laptop": ["laptop", "notebook", "macbook"],
-        "phone": ["phone", "smartphone", "mobile", "iphone", "galaxy"],
-        "monitor": ["monitor", "display", "screen"],
-        "desktop": ["desktop", "pc", "computer"],
-        "tablet": ["tablet", "ipad"],
-        "gpu": ["gpu", "graphics card", "rtx", "gtx"],
-        "cpu": ["cpu", "processor", "ryzen", "intel", "core"],
-    }
-    
-    for cat, keywords in category_keywords.items():
-        for kw in keywords:
-            if kw in query_lower:
-                category = cat
-                break
-        if category:
-            break
-    
-    # Extract use case
-    use_case = None
-    use_case_keywords = {
-        "programming": ["programming", "coding", "developer", "software"],
-        "gaming": ["gaming", "games", "gamer"],
-        "editing": ["editing", "video editing", "photo editing", "photoshop"],
-        "design": ["design", "graphic design", "ui/ux"],
-        "office": ["office", "work", "business", "productivity"],
-        "student": ["student", "study", "college", "university"],
-    }
-    
-    for case, keywords in use_case_keywords.items():
-        for kw in keywords:
-            if kw in query_lower:
-                use_case = case
-                break
-        if use_case:
-            break
-    
+    from core.services.ai_search import parse_query
+
+    parsed = parse_query(query or "")
+    budget_min = parsed.get("budget_min")
+    budget_max = parsed.get("budget_max")
+    # Normalize to float for ExtractedRequirements
+    if budget_min is not None:
+        budget_min = float(budget_min)
+    if budget_max is not None:
+        budget_max = float(budget_max)
+
+    # Use ai_search category when present; map "laptop"/"phone" etc.
+    # advisor keeps "desktop" alias for pc queries.
+    query_lower = (query or "").lower()
+    category = parsed.get("category")
+    # ai_search returns category slug like "laptop"; normalize desktop
+    if "desktop" in query_lower or " pc " in f" {query_lower} " or "computer" in query_lower:
+        # If ai_search didn't detect a category, desktop is the fallback
+        if category is None:
+            category = "desktop"
+        elif category in ("laptop", "phone", "monitor"):
+            # keep ai_search's more specific detection when present
+            pass
+        else:
+            category = "desktop"
+
+    use_case = parsed.get("use_case")
+    # Normalize advisor's use_case vocabulary
+    if use_case == "server_workstation":
+        use_case = "programming"
+    elif use_case == "content_creation":
+        use_case = "editing"
+
     return ExtractedRequirements(
         category=category,
         budget_min=budget_min,
@@ -358,7 +323,7 @@ def get_recommendations(
     elif requirements.category:
         message = f"Here are the best {requirements.category} options for you"
     else:
-        message = f"Here are my top recommendations based on your query"
+        message = "Here are my top recommendations based on your query"
     
     return AdvisorResponse(
         query=payload.query,

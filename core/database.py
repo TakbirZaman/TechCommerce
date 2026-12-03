@@ -11,13 +11,12 @@ SQLite note: SQLAlchemy's default QueuePool does not work with SQLite's
 check_same_thread semantics under concurrent tests. We use StaticPool-
 friendly args and omit pool_size/max_overflow for SQLite.
 """
+import os
 from collections.abc import Generator
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import NullPool, StaticPool
-
-import os
 
 # Load .env in local dev (no effect in Docker where env is injected)
 try:
@@ -91,16 +90,16 @@ def init_db():
     without the "table already exists" error.
     """
     # Import all models for side-effect registration on Base.metadata
-    import core.models.catalog  # noqa: F401
-    import core.models.specification  # noqa: F401
-    import core.models.commerce  # noqa: F401
-    import core.models.user  # noqa: F401
-    import core.models.comparison  # noqa: F401
-    import core.models.pc_builder  # noqa: F401
     import core.models.advisor  # noqa: F401
-    import core.models.rbac  # noqa: F401
-    import core.models.operations  # noqa: F401
+    import core.models.catalog  # noqa: F401
+    import core.models.commerce  # noqa: F401
+    import core.models.comparison  # noqa: F401
     import core.models.notification  # noqa: F401
+    import core.models.operations  # noqa: F401
+    import core.models.pc_builder  # noqa: F401
+    import core.models.rbac  # noqa: F401
+    import core.models.specification  # noqa: F401
+    import core.models.user  # noqa: F401
     Base.metadata.create_all(bind=engine)
     # Stamp alembic_version if missing (so alembic doesn't re-run initial migration)
     try:

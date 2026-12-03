@@ -7,25 +7,34 @@ Admin endpoints are protected separately.
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from core.database import get_db
+from core.middleware.rate_limit import check_rate_limit
 from core.models.catalog import Brand, Category
 from core.models.specification import (
     Product,
-    ProductImage,
-    ProductSpecification,
     SpecificationTemplate,
-    SpecificationOption,
 )
+
+
+def _escape_like(term: str) -> str:
+    """Escape % _ and \\ for LIKE/ILIKE so user wildcards don't cause DoS/scan."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _like_pattern(term: str) -> str:
+    return f"%{_escape_like(term)}%"
 
 router = APIRouter(prefix="/api/v1/catalog", tags=["catalog"])
 
 
 # Response schemas
 class BrandResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     slug: str
@@ -33,11 +42,10 @@ class BrandResponse(BaseModel):
     description: str | None
     is_active: bool
 
-    class Config:
-        from_attributes = True
-
 
 class CategoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     slug: str
@@ -47,30 +55,27 @@ class CategoryResponse(BaseModel):
     is_active: bool
     children: list["CategoryResponse"] = []
 
-    class Config:
-        from_attributes = True
-
 
 class ProductImageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     url: str
     alt_text: str | None
     is_primary: bool
 
-    class Config:
-        from_attributes = True
-
 
 class SpecificationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     spec_key: str
     value: str
     numeric_value: float | None
 
-    class Config:
-        from_attributes = True
-
 
 class ProductResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     slug: str
@@ -87,11 +92,10 @@ class ProductResponse(BaseModel):
     images: list[ProductImageResponse]
     specifications: list[SpecificationResponse]
 
-    class Config:
-        from_attributes = True
-
 
 class ProductListResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     slug: str
@@ -104,29 +108,24 @@ class ProductListResponse(BaseModel):
     category: "CategoryResponse"
     images: list[ProductImageResponse]
 
-    class Config:
-        from_attributes = True
-
 
 class SpecificationOptionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     spec_key: str
     value: str
     display_name: str | None
     sort_order: int
 
-    class Config:
-        from_attributes = True
-
 
 class SpecificationTemplateResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     category_id: int
     template: dict
     options: list[SpecificationOptionResponse]
-
-    class Config:
-        from_attributes = True
 
 
 # Brand endpoints
@@ -185,8 +184,9 @@ def get_category_spec_template(slug: str, db: Session = Depends(get_db)):
     return template
 
 
-# Product endpoints
-@router.get("/products", response_model=list[ProductListResponse])
+# Product endpoints — supports both `?paginate=1` (envelope with total) and
+# legacy bare-array (default) for backward compat with existing frontend/tests.
+@router.get("/products")
 def list_products(
     category: Optional[str] = None,
     brand: Optional[str] = None,
@@ -196,6 +196,7 @@ def list_products(
     sort: str = "popularity",
     page: int = Query(1, ge=1),
     page_size: int = Query(24, ge=1, le=100),
+    paginate: int | None = Query(None, description="If 1, return {products,total,page,page_size}"),
     db: Session = Depends(get_db),
 ):
     """List products with filtering and sorting."""
@@ -219,11 +220,12 @@ def list_products(
     if max_price is not None:
         query = query.filter(Product.price <= max_price)
     if search:
+        pat = _like_pattern(search)
         query = query.filter(
             or_(
-                Product.name.ilike(f"%{search}%"),
-                Product.sku.ilike(f"%{search}%"),
-                Product.description.ilike(f"%{search}%"),
+                Product.name.ilike(pat, escape="\\"),
+                Product.sku.ilike(pat, escape="\\"),
+                Product.description.ilike(pat, escape="\\"),
             )
         )
     
@@ -237,9 +239,12 @@ def list_products(
     }
     query = query.order_by(sort_options.get(sort, Product.popularity_score.desc()))
     
-    # Pagination
+    # Pagination — if paginate=1, also compute total for proper page UI
+    if paginate:
+        total = query.count()
+        products = query.offset((page - 1) * page_size).limit(page_size).all()
+        return {"products": products, "total": total, "page": page, "page_size": page_size}
     products = query.offset((page - 1) * page_size).limit(page_size).all()
-    
     return products
 
 
@@ -261,9 +266,13 @@ def get_product(slug: str, db: Session = Depends(get_db)):
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
     
-    # Increment view count
-    product.view_count += 1
-    db.commit()
+    # Increment view count — best-effort, never blocks the read.
+    # Use a separate flush that won't roll back the response on failure.
+    try:
+        product.view_count = (product.view_count or 0) + 1
+        db.commit()
+    except Exception:
+        db.rollback()
     
     return product
 
@@ -302,6 +311,7 @@ def get_product_for_comparison(slug: str, db: Session = Depends(get_db)):
 # Search endpoint
 @router.get("/search", response_model=list[ProductListResponse])
 def search_products(
+    request: Request,
     q: str = Query(..., min_length=1),
     category: Optional[str] = None,
     min_price: Optional[float] = None,
@@ -310,7 +320,9 @@ def search_products(
     page_size: int = Query(24, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(request)
     """Search products."""
+    _pat = _like_pattern(q)
     query = (
         db.query(Product)
         .options(
@@ -321,11 +333,11 @@ def search_products(
         .filter(Product.is_active == True)
         .filter(
             or_(
-                Product.name.ilike(f"%{q}%"),
-                Product.sku.ilike(f"%{q}%"),
-                Product.description.ilike(f"%{q}%"),
-                Brand.name.ilike(f"%{q}%"),
-                Category.name.ilike(f"%{q}%"),
+                Product.name.ilike(_pat, escape="\\"),
+                Product.sku.ilike(_pat, escape="\\"),
+                Product.description.ilike(_pat, escape="\\"),
+                Brand.name.ilike(_pat, escape="\\"),
+                Category.name.ilike(_pat, escape="\\"),
             )
         )
     )
@@ -344,27 +356,30 @@ def search_products(
 # Autocomplete endpoint
 @router.get("/autocomplete")
 def autocomplete(
+    request: Request,
     q: str = Query(..., min_length=1),
     db: Session = Depends(get_db),
 ):
     """Search autocomplete suggestions."""
+    check_rate_limit(request)
+    _pat2 = _like_pattern(q)
     products = (
         db.query(Product)
-        .filter(Product.is_active == True, Product.name.ilike(f"%{q}%"))
+        .filter(Product.is_active == True, Product.name.ilike(_pat2, escape="\\"))
         .limit(10)
         .all()
     )
     
     brands = (
         db.query(Brand)
-        .filter(Brand.is_active == True, Brand.name.ilike(f"%{q}%"))
+        .filter(Brand.is_active == True, Brand.name.ilike(_pat2, escape="\\"))
         .limit(5)
         .all()
     )
     
     categories = (
         db.query(Category)
-        .filter(Category.is_active == True, Category.name.ilike(f"%{q}%"))
+        .filter(Category.is_active == True, Category.name.ilike(_pat2, escape="\\"))
         .limit(5)
         .all()
     )
@@ -459,7 +474,8 @@ def create_product_review(
 
 
 # ----------------------------- AI Search ------------------------------------
-from core.services.ai_search import get_known_brands, parse_query, search_products as _ai_search_products
+from core.services.ai_search import get_known_brands, parse_query  # noqa: E402
+from core.services.ai_search import search_products as _ai_search_products  # noqa: E402
 
 
 class AISearchResultItem(ProductListResponse):
@@ -477,6 +493,7 @@ class AISearchResponse(BaseModel):
 
 @router.get("/ai-search", response_model=AISearchResponse)
 def ai_search(
+    request: Request,
     q: str = Query(..., min_length=1),
     limit: int = Query(12, ge=1, le=30),
     db: Session = Depends(get_db),
@@ -488,6 +505,7 @@ def ai_search(
     soft-scores the rest. Gracefully relaxes filters instead of returning
     empty when over-filtered (documented in interpretation.notes).
     """
+    check_rate_limit(request)
     interpretation = parse_query(q, known_brands=get_known_brands(db))
     matches = _ai_search_products(db, interpretation, limit=limit)
 

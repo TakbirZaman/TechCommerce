@@ -764,7 +764,6 @@ def gen_graphics_cards():
             n_series = 2 if (ci + bi) % 3 == 0 else 1
             for k in range(n_series):
                 series, price_mult, length = series_list[(ci + bi + k) % len(series_list)]
-                name = f"{chip} {series} {vram}GB" if "Titan" not in chip else f"{chip} {series}"
                 display = {
                     "asus": "ASUS", "msi": "MSI", "gigabyte": "Gigabyte",
                     "zotac": "Zotac", "asrock": "ASRock",
@@ -1205,7 +1204,6 @@ def gen_keyboards():
     for brand, name, sw, layout, conn, rgb, price, variants in K:
         entries = [(sw, price)]
         if variants:
-            base = name.rsplit(" ", 1)[0]
             entries = [(s, price + d) for s, d in switches]
         for i, (switch, p) in enumerate(entries):
             full = name if i == 0 or not variants else f"{name} ({switch.split()[0]})"

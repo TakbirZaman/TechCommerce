@@ -3,36 +3,57 @@ Seed Database - Creates initial data for TechCommerce.
 
 Run: python -m scripts.seed
 """
-import sys
 import os
+import sys
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.database import SessionLocal, init_db
-from core.models.user import User, UserRole
 from core.models.catalog import Brand, Category
-from core.models.specification import SpecificationTemplate, Product, ProductImage, ProductSpecification
 from core.models.commerce import DeliveryZone
+from core.models.specification import Product, ProductSpecification, SpecificationTemplate
+from core.models.user import User, UserRole
 from core.services.auth_service import hash_password
 
 
 def seed():
     init_db()
+    # Ensure RBAC catalog exists (roles/permissions)
+    try:
+        from core.services.permissions import sync_rbac_catalog
+        _rbac_db = SessionLocal()
+        try:
+            sync_rbac_catalog(_rbac_db)
+        finally:
+            _rbac_db.close()
+    except Exception:
+        pass
     db = SessionLocal()
 
     try:
         # ── Admin User ──
-        if not db.query(User).filter(User.email == "admin@gmail.com").first():
+        # Credentials come from the environment so a buyer can set their own
+        # before the first boot. The demo defaults are only a convenience for
+        # local evaluation and are loudly flagged when used.
+        admin_email = os.getenv("SEED_ADMIN_EMAIL", "admin@gmail.com").strip().lower()
+        admin_password = os.getenv("SEED_ADMIN_PASSWORD", "admin123")
+        if admin_password == "admin123":
+            print(
+                "[WARN] Using the demo admin password. Set SEED_ADMIN_PASSWORD "
+                "before deploying to production."
+            )
+        if not db.query(User).filter(User.email == admin_email).first():
             admin = User(
-                email="admin@gmail.com",
-                password_hash=hash_password("admin123"),
-                full_name="Admin",
-                phone="01700000000",
+                email=admin_email,
+                password_hash=hash_password(admin_password),
+                full_name=os.getenv("SEED_ADMIN_NAME", "Admin"),
+                phone=os.getenv("SEED_ADMIN_PHONE", "01700000000"),
                 role=UserRole.ADMIN,
                 is_active=True,
             )
             db.add(admin)
             db.commit()
-            print("[OK] Created admin user (admin@gmail.com / admin123)")
+            print(f"[OK] Created admin user ({admin_email})")
         else:
             print("[--] Admin user already exists")
 
@@ -492,7 +513,9 @@ def seed():
         seed_catalog(db)
 
         print("\n[DONE] Database seeded successfully!")
-        print("   Admin login: admin@gmail.com / admin123")
+        print(f"   Admin login: {admin_email}")
+        if admin_password == "admin123":
+            print("   Admin password: admin123 (DEMO ONLY - change before production)")
         print("   Backend API: http://localhost:8000/docs")
 
     finally:

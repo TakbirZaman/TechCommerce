@@ -2,9 +2,15 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from ml.data.events import EventType, InteractionEvent
-from ml.data.schemas import Category, UseCase, UserRequirement
-from ml.training.train_ranker import (
+# numpy/sklearn/xgboost live in requirements-optional.txt. Skip cleanly on a
+# minimal install (the shipped runtime requirements) instead of erroring.
+pytest.importorskip("pandas")
+pytest.importorskip("sklearn")
+pytest.importorskip("xgboost")
+
+from ml.data.events import EventType, InteractionEvent  # noqa: E402
+from ml.data.schemas import Category, UseCase, UserRequirement  # noqa: E402
+from ml.training.train_ranker import (  # noqa: E402
     MIN_TRAINING_EXAMPLES,
     InsufficientDataError,
     build_features_for_example,
@@ -13,7 +19,7 @@ from ml.training.train_ranker import (
     train_ranker,
     train_test_split_temporal,
 )
-from tests.fixtures import SAMPLE_LAPTOPS
+from tests.fixtures import SAMPLE_LAPTOPS  # noqa: E402
 
 PRODUCTS_BY_ID = {p.product_id: p for p in SAMPLE_LAPTOPS}
 

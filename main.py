@@ -9,12 +9,14 @@ Architecture:
 """
 import os
 from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from core.database import init_db
-from core.routers import auth, catalog, commerce, comparison, pc_builder, advisor, admin
+from core.routers import admin, advisor, auth, catalog, commerce, comparison, pc_builder
+
 # Optional routers (employee/payments etc. added later) — don't crash if import fails
 try:
     from core.routers import employee as _employee_router  # type: ignore
@@ -34,10 +36,11 @@ except Exception:
     _notifications_router = None
 
 import logging
+import time
 from contextlib import asynccontextmanager
+
 from fastapi import Request
 from fastapi.responses import JSONResponse
-import time
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 _logger = logging.getLogger("techcommerce.access")
@@ -60,8 +63,8 @@ async def lifespan(app: FastAPI):
         pass
     try:
         from core.database import SessionLocal as _SessionLocal
-        from core.models.user import User
         from core.models.catalog import Brand, Category
+        from core.models.user import User
         db = _SessionLocal()
         try:
             user_count = db.query(User).count()
@@ -109,85 +112,17 @@ app.add_middleware(
     expose_headers=["X-Request-ID"],
 )
 
-@app.on_event("startup")
-def _startup_init_db():
-    # Fallback for gunicorn/UvicornWorker where lifespan may not fire
-    try:
-        init_db()
-        _logger.info("startup init_db done")
-    except Exception as e:
-        _logger.warning("startup init_db failed: %s", e)
-    # Also ensure seed if empty (users OR catalog)
-    try:
-        from core.database import SessionLocal as _SL
-        from core.models.user import User
-        from core.models.catalog import Brand, Category
-        db = _SL()
-        try:
-            u = db.query(User).count()
-            b = db.query(Brand).count()
-            c = db.query(Category).count()
-            if u == 0 or b == 0 or c == 0:
-                from scripts.seed import seed
-                _logger.info("startup seeding (users=%s brands=%s cats=%s) ...", u, b, c)
-                seed()
-                _logger.info("startup seeding done")
-        finally:
-            db.close()
-    except Exception as e:
-        _logger.warning("startup seed check failed: %s", e)
-
 @app.middleware("http")
 async def add_logging(request: Request, call_next):
-    # Lazily ensure DB tables exist on first request (handles missed lifespan / empty sqlite)
-    try:
-        from sqlalchemy import text as _t
-        from core.database import engine as _eng, Base
-        with _eng.connect() as _c:
-            result = _c.execute(_t("SELECT name FROM sqlite_master WHERE type='table' AND name='products'"))
-            row = result.fetchone()
-            if row is None:
-                _logger.warning("products table missing, running Base.create_all + init_db from middleware")
-                try:
-                    # Import models to populate Base.metadata
-                    import core.models.catalog  # noqa
-                    import core.models.user  # noqa
-                    import core.models.commerce  # noqa
-                    Base.metadata.create_all(bind=_eng)
-                    _logger.info("Base.create_all done, now init_db")
-                except Exception as e2:
-                    _logger.warning("Base.create_all failed: %s", e2)
-                try:
-                    init_db()
-                    _logger.info("init_db from middleware done")
-                except Exception as e3:
-                    _logger.warning("init_db from middleware failed: %s", e3)
-                # Also try seed if needed
-                try:
-                    from core.database import SessionLocal as _SL2
-                    from core.models.user import User as _U
-                    db2 = _SL2()
-                    try:
-                        if db2.query(_U).count() == 0:
-                            from scripts.seed import seed as _seed
-                            _logger.info("middleware seeding ...")
-                            _seed()
-                            _logger.info("middleware seeding done")
-                    finally:
-                        db2.close()
-                except Exception as e4:
-                    _logger.warning("middleware seed failed: %s", e4)
-    except Exception as e:
-        _logger.warning("middleware init_db check failed: %s", e)
     start = time.time()
     try:
         response = await call_next(request)
     except Exception as exc:
         _logger.exception("unhandled %s %s", request.method, request.url.path)
-        import traceback
-        tb = traceback.format_exc()
-        detail = f"{type(exc).__name__}: {exc}"
-        return JSONResponse(status_code=500, content={"detail": detail[:800], "traceback": tb[:2000]})
+        # Never leak tracebacks/internal paths to clients in production: return the
+        # exception text only when debug is explicitly enabled.
+        from core.services.error_reporting import safe_500_body
+        return JSONResponse(status_code=500, content=safe_500_body(exc))
     dur = (time.time() - start) * 1000
     _logger.info("%s %s %s %.1fms", request.method, request.url.path, response.status_code, dur)
     return response
@@ -249,6 +184,7 @@ def root():
 def health():
     try:
         from sqlalchemy import text as _text
+
         from core.database import engine as _engine
         with _engine.connect() as _conn:
             _conn.execute(_text("SELECT 1"))

@@ -8,7 +8,6 @@ import pytest
 
 from core.services.ai_search import parse_query
 
-
 # ---------------------------------------------------------------------------
 # Budget parsing (BDT shorthand)
 # ---------------------------------------------------------------------------

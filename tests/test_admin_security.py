@@ -22,6 +22,7 @@ from datetime import timedelta  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from core.database import Base, SessionLocal, engine  # noqa: E402
+from core.models.catalog import Brand, Category  # noqa: E402
 from core.models.commerce import (  # noqa: E402
     Order,
     OrderItem,
@@ -29,7 +30,6 @@ from core.models.commerce import (  # noqa: E402
     PaymentMethod,
     PaymentStatus,
 )
-from core.models.catalog import Brand, Category  # noqa: E402
 from core.models.specification import Product  # noqa: E402
 from core.models.user import AuditLog, User, UserRole  # noqa: E402
 from core.services.auth_service import hash_password  # noqa: E402

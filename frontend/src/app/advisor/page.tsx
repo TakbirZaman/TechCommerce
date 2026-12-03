@@ -34,7 +34,7 @@ export default function AdvisorPage() {
     setLoading(true)
     try {
       const data = await advisor.recommend(query)
-      setRecommendations(data)
+      setRecommendations(data.recommendations || [])
     } catch (error) {
       console.error('Failed to get recommendations:', error)
     } finally {
@@ -113,34 +113,34 @@ export default function AdvisorPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {recommendations.map((rec) => (
               <Link
-                key={rec.product_id}
-                href={`/products/${rec.product_slug}`}
+                key={rec.id}
+                href={`/products/${rec.slug}`}
                 className="bg-white rounded-lg shadow-md p-4 hover:shadow-lg transition-shadow"
               >
                 <div className="flex gap-4">
                   <div className="w-20 h-20 bg-gray-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                    {rec.product_image ? (
-                      <img src={rec.product_image} alt={rec.product_name} className="w-full h-full object-cover rounded-lg" />
+                    {rec.image ? (
+                      <img src={assetUrl(rec.image)} alt={rec.name} className="w-full h-full object-cover rounded-lg" />
                     ) : (
                       <span className="text-2xl">📦</span>
                     )}
                   </div>
                   <div className="flex-1">
-                    <h3 className="font-semibold text-gray-900">{rec.product_name}</h3>
+                    <h3 className="font-semibold text-gray-900">{rec.name}</h3>
                     <p className="text-primary-600 font-medium">৳{rec.price.toLocaleString()}</p>
                     {rec.score && (
                       <div className="mt-2 flex items-center gap-2">
                         <div className="h-2 flex-1 bg-gray-200 rounded-full overflow-hidden">
                           <div
                             className="h-full bg-primary-500"
-                            style={{ width: `${rec.score * 100}%` }}
+                            style={{ width: `${rec.score}%` }}
                           />
                         </div>
-                        <span className="text-sm text-gray-600">{(rec.score * 100).toFixed(0)}% match</span>
+                        <span className="text-sm text-gray-600">{rec.score.toFixed(0)}% match</span>
                       </div>
                     )}
-                    {rec.reason && (
-                      <p className="text-sm text-gray-500 mt-1">{rec.reason}</p>
+                    {rec.reasons && rec.reasons.length > 0 && (
+                      <p className="text-sm text-gray-500 mt-1">{rec.reasons[0]}</p>
                     )}
                   </div>
                 </div>
@@ -185,8 +185,8 @@ export default function AdvisorPage() {
                 className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow"
               >
                 <div className="h-32 bg-gray-100 flex items-center justify-center">
-                  {product.images?.[0]?.url ? (
-                    <img src={assetUrl(product.images[0].url)} alt={product.name} className="h-full w-full object-cover" />
+                  {product.image ? (
+                    <img src={assetUrl(product.image)} alt={product.name} className="h-full w-full object-cover" />
                   ) : (
                     <span className="text-3xl">📦</span>
                   )}

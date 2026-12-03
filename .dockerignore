@@ -1,0 +1,32 @@
+.git
+.github
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.venv
+venv
+# SQLite DB is now the primary artifact — keep techcommerce.db OUT of Docker
+# (mounted via sqlite_data volume instead)
+*.db
+techcommerce.db
+*.dump
+*.sql
+database_export.json
+uploads/
+frontend/node_modules
+frontend/.next
+frontend/out
+docs
+*.md
+.env
+.env.*
+!.env.example
+# Legacy scaffolding already removed from repo (kept here for safety if re-added)
+commerce-system
+discovery
+api
+src
+celery_app

@@ -3,9 +3,10 @@ Import Products from phones.md and laptops.md files.
 
 Run: python -m scripts.import_products
 """
+import os
 import re
 import sys
-import os
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.database import SessionLocal, init_db
@@ -371,7 +372,7 @@ def import_products():
             created += 1
         
         db.commit()
-        print(f"\n[DONE] Import complete!")
+        print("\n[DONE] Import complete!")
         print(f"  - Created: {created} products")
         print(f"  - Skipped: {skipped} products (existing or TBA)")
         

@@ -218,6 +218,18 @@ def calculate_delivery_charge(db: Session, city: str, area: str | None = None) -
     return Decimal("60.00")  # Default charge
 
 
+def _as_utc(value: datetime) -> datetime:
+    """Normalize a stored datetime to an aware UTC datetime.
+
+    SQLite returns naive datetimes even for `DateTime(timezone=True)` columns,
+    while `datetime.now(UTC)` is aware. Comparing the two raises TypeError, so
+    every stored timestamp is normalized before comparison.
+    """
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 def validate_coupon(db: Session, code: str, subtotal: Decimal) -> Decimal:
     """Validate coupon and return discount amount."""
     if not code:
@@ -230,25 +242,28 @@ def validate_coupon(db: Session, code: str, subtotal: Decimal) -> Decimal:
     if coupon is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid coupon code")
 
-    if coupon.expires_at and coupon.expires_at < datetime.now(UTC):
+    if coupon.expires_at and _as_utc(coupon.expires_at) < datetime.now(UTC):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Coupon has expired")
+
+    if coupon.starts_at and _as_utc(coupon.starts_at) > datetime.now(UTC):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Coupon is not active yet")
 
     if coupon.usage_limit and coupon.used_count >= coupon.usage_limit:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Coupon usage limit reached")
 
-    if subtotal < coupon.min_order_amount:
+    if subtotal < Decimal(str(coupon.min_order_amount or 0)):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Minimum order amount is {coupon.min_order_amount}",
         )
 
-    if coupon.discount_percent > 0:
+    if coupon.discount_percent and coupon.discount_percent > 0:
         discount = subtotal * Decimal(str(coupon.discount_percent)) / Decimal("100")
     else:
-        discount = coupon.discount_amount
+        discount = Decimal(str(coupon.discount_amount or 0))
 
-    if coupon.max_discount_amount and discount > coupon.max_discount_amount:
-        discount = coupon.max_discount_amount
+    if coupon.max_discount_amount and discount > Decimal(str(coupon.max_discount_amount)):
+        discount = Decimal(str(coupon.max_discount_amount))
 
     return min(discount, subtotal)
 
@@ -256,9 +271,9 @@ def validate_coupon(db: Session, code: str, subtotal: Decimal) -> Decimal:
 def generate_order_number(db: Session, year: int) -> str:
     """Generate unique order number — concurrency-safe on Postgres via
     advisory lock, with fallback retry on unique violation."""
-    import time as _time
     import logging as _logging
-    from sqlalchemy.exc import IntegrityError
+    import time as _time
+
 
     prefix = f"TC{year}"
     # Best-effort Postgres advisory lock to serialize order-number generation

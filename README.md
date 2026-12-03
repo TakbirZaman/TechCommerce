@@ -1,35 +1,34 @@
 # TechCommerce
 
-A full-stack e-commerce platform built with **FastAPI** + **Next.js** featuring AI-powered product recommendations, PC Builder with compatibility checking, and a product comparison engine.
+A full-stack e-commerce platform built with **FastAPI + Next.js** featuring AI-powered product recommendations, PC Builder with compatibility checking, and a product comparison engine.
 
 ---
 
 ## Features
 
 ### Storefront
-- **Product Catalog** — 69 products across 14 categories with images and specs
-- **Search & Autocomplete** — Instant product search with real-time suggestions
-- **Product Reviews** — Star ratings and written reviews on every product
+- **Product Catalog** — 1,100+ products across 15 categories with images, specs, reviews (generated catalog; the scraper can import more)
+- **Search & Autocomplete** — Instant search with escaped ILIKE, rate-limited, magic-byte validated uploads
+- **AI Search** — Natural-language parser (`/api/v1/catalog/ai-search`) with graceful filter relaxation
+- **Product Reviews** — Star ratings and verified reviews
 - **Guest Checkout** — Buy without creating an account
-- **User Accounts** — Register, login, view order history
 
 ### Smart Tools
-- **AI Advisor** — Describe what you need in plain English, get product recommendations
-- **Comparison Engine** — Add products to compare side-by-side (specs, price, winner)
-- **PC Builder** — Pick components, get real-time compatibility checks and pricing
+- **AI Advisor** — Plain-English recommendations (`/api/v1/advisor/recommend`) with only real DB products
+- **Comparison Engine** — Side-by-side specs, price, winner scoring
+- **PC Builder** — Component compatibility, power estimation, bottleneck detection
 
 ### Admin Panel (`/admin`)
-- **Dashboard** — Revenue, orders, users, low stock alerts
-- **Products** — CRUD with image upload, search, pagination
-- **Orders** — Filter by status, update order/payment status
-- **Coupons** — Percentage or flat discount codes with expiry
-- **Customers** — View registered users, search by name/email
-- **Delivery Zones** — Set delivery fees per city/area
+- **Dashboard + Analytics** — Revenue by day, orders by status, top products, low-stock
+- **Products** — CRUD with streamed, magic-byte image upload, audit logging, escaped search
+- **Orders** — Filterable, status transitions validated, pagination
+- **Coupons / Customers / Delivery Zones / RBAC / Operational Requests**
 
 ### Commerce
-- **Session-based Cart** — Works for guests and logged-in users
-- **Coupon System** — Apply discount codes at checkout
-- **Order Tracking** — Track order status with order number + email
+- **Session-based Cart** — Cookie `session_id` with `httponly` + `secure` in prod, `X-Session-ID` header fallback
+- **Coupon System** — Percentage/flat with expiry and usage limits
+- **Payments** — bKash / Nagad / SSLCommerz adapters with server-side verification (never trust callback)
+- **Invoices & Notifications** — PDF + async notifications on order events
 
 ---
 
@@ -37,77 +36,102 @@ A full-stack e-commerce platform built with **FastAPI** + **Next.js** featuring 
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | Python 3.14, FastAPI, SQLAlchemy 2.0, Pydantic v2 |
-| Database | SQLite (ships with the project, no setup needed) |
-| Frontend | Next.js 14, React 18, TypeScript, Tailwind CSS |
-| Icons | Lucide React |
-| Auth | JWT (HMAC-signed tokens) |
+| Backend | Python 3.12, FastAPI (lifespan), SQLAlchemy 2.0, Pydantic v2 (ConfigDict), Alembic |
+| Database | SQLite (default, ships with `techcommerce.db`) — Postgres opt-in via `--profile postgres` |
+| Frontend | Next.js 15, React 19, TypeScript, Tailwind, standalone output |
+| Auth | JWT via `python-jose` (HS256, fail-fast if `JWT_SECRET_KEY` missing) + bcrypt (mandatory) |
+| Jobs | Celery + Redis |
+| Infra | Docker Compose (redis, backend, celery, frontend, nginx; postgres behind `postgres` profile), Cloudflare/OpenNext |
+| Observability | Sentry (optional via `SENTRY_DSN`), structured audit logs |
 
 ---
 
 ## Prerequisites
 
-You need these installed on your machine:
-
-- **Python 3.10+** — [python.org](https://www.python.org/downloads/)
-- **Node.js 18+** — [nodejs.org](https://nodejs.org/)
-- **Git** — [git-scm.com](https://git-scm.com/)
+- Python 3.12+, Node.js 20+, Docker (optional), Git
 
 ---
 
-## Quick Start (3 steps)
+## Quick Start
 
-### 1. Clone the repo
-
+### 1. Clone
 ```bash
 git clone https://github.com/TakbirZaman/TechCommerce.git
 cd TechCommerce
 ```
 
-### 2. Install dependencies
-
+### 2. Configure env
 ```bash
-# Python dependencies
+cp .env.example .env
+# Edit .env — set JWT_SECRET_KEY (openssl rand -hex 32)
+# For SQLite (default) nothing else is needed — the app creates ./techcommerce.db automatically.
+# For Postgres: set DATABASE_URL=postgresql+psycopg://... and run with --profile postgres
+
+# Optional: set your own first admin instead of the demo account
+# SEED_ADMIN_EMAIL=owner@yourstore.com
+# SEED_ADMIN_PASSWORD=<a strong password>
+```
+
+### 3a. Docker (SQLite default, recommended)
+```bash
+docker compose up --build
+# Frontend http://localhost:3000, Backend http://localhost:8000/docs
+# Data persisted in Docker volume `sqlite_data` at /app/data/techcommerce.db
+
+# With Postgres instead:
+# docker compose --profile postgres up --build
+# (set DATABASE_URL in .env to the postgres URL)
+```
+
+### 3b. Local dev (without Docker — SQLite, no Postgres needed)
+```bash
 pip install -r requirements.txt
-
-# Frontend dependencies
-cd frontend
-npm install
-cd ..
-```
-
-### 3. Seed the database & run
-
-```bash
-# Seed products, specs, images, coupons, reviews
-python scripts/seed.py
-
-# Start the backend (port 8000)
+python -m scripts.seed        # creates ./techcommerce.db (~1,100 generated products)
 python -m uvicorn main:app --host 0.0.0.0 --port 8000
-
-# In a NEW terminal — start the frontend (port 3000)
-cd frontend
-npm run dev
+# New terminal:
+cd frontend && npm install && npm run dev
 ```
 
-### Open in your browser
+> `requirements.txt` covers everything the web app, Docker image and Celery
+> worker need. The ML modules (`ml/`) and the catalog scraper need extra
+> packages: `pip install -r requirements-optional.txt`.
+
+### 3c. Migrating an existing Postgres dump to SQLite
+```bash
+# If you have a Postgres dump (techcommerce_postgres.sql):
+python scripts/convert_postgres_to_sqlite.py --from-dump techcommerce_postgres.sql --to-db techcommerce.db --force
+# Or from a live Postgres:
+# DATABASE_URL=postgresql+psycopg://... python scripts/convert_postgres_to_sqlite.py --from-live --force
+
+# Reverse (SQLite -> Postgres, for prod migration):
+python scripts/convert_sqlite_to_postgres.py   # techcommerce.db -> techcommerce_postgres.sql
+```
 
 | Page | URL |
 |------|-----|
-| **Storefront** | http://localhost:3000 |
-| **Admin Panel** | http://localhost:3000/admin |
-| **API Docs (Swagger)** | http://localhost:8000/docs |
-| **API Docs (ReDoc)** | http://localhost:8000/redoc |
+| Storefront | http://localhost:3000 |
+| Admin | http://localhost:3000/admin |
+| Swagger | http://localhost:8000/docs |
+| Health | http://localhost:8000/health |
 
 ---
 
-## Login Credentials
+## Login Credentials (seeded)
 
 | Account | Email | Password |
 |---------|-------|----------|
-| **Admin** | `admin@gmail.com` | `admin123` |
+| Admin | `admin@gmail.com` | `admin123` |
 
-Guest checkout works without login — just fill in name, phone, email, and address at checkout.
+These are the **demo defaults** used only when `SEED_ADMIN_EMAIL` /
+`SEED_ADMIN_PASSWORD` are not set. Change them in `.env` before any production
+deploy — the seed prints a warning while the demo password is in use. Guest
+checkout works without login.
+
+Admin recovery on a hosted instance: set `BOOTSTRAP_TOKEN` plus
+`SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`, then call
+`POST /api/v1/auth/bootstrap-admin` with an `X-Bootstrap-Token` header. It only
+works while the database has no admin, and is disabled (404) when
+`BOOTSTRAP_TOKEN` is unset.
 
 ---
 
@@ -115,128 +139,89 @@ Guest checkout works without login — just fill in name, phone, email, and addr
 
 ```
 TechCommerce/
-├── main.py                  # FastAPI app entry point
+├── main.py                  # FastAPI app (lifespan) + CORS (allow_origin_regex for *.vercel.app) + Sentry
 ├── core/
-│   ├── database.py          # SQLAlchemy engine + session
-│   ├── models/
-│   │   ├── specification.py # Product, Spec templates, Reviews
-│   │   ├── commerce.py      # Cart, Order, Payment, Coupon
-│   │   └── advisor.py       # AI recommendation models
-│   └── routers/
-│       ├── auth.py          # Register, login, profile
-│       ├── catalog.py       # Products, search, reviews
-│       ├── commerce.py      # Cart, checkout, orders
-│       ├── comparison.py    # Product comparison
-│       ├── pc_builder.py    # PC Builder + compatibility
-│       ├── advisor.py       # AI advisor
-│       └── admin.py         # Admin CRUD + upload
-├── scripts/
-│   ├── seed.py              # Database seeding
-│   └── import_icecat.py     # Icecat product importer
-├── frontend/
-│   └── src/
-│       ├── app/             # Next.js pages (App Router)
-│       │   ├── page.tsx           # Homepage
-│       │   ├── products/          # Product listing + detail
-│       │   ├── cart/              # Shopping cart
-│       │   ├── checkout/          # Checkout flow
-│       │   ├── compare/           # Comparison view
-│       │   ├── pc-builder/        # PC Builder
-│       │   ├── advisor/           # AI advisor
-│       │   ├── search/            # Search results
-│       │   ├── login/             # User login
-│       │   ├── register/          # User registration
-│       │   ├── account/           # User account
-│       │   ├── track-order/       # Order tracking
-│       │   └── admin/             # Admin panel
-│       ├── components/layout/    # Navbar, Footer
-│       └── lib/api.ts             # API client
-├── uploads/products/        # Product images
-└── techcommerce.db          # SQLite database
+│   ├── database.py          # Engine (pool_pre_ping) + SessionLocal + Base
+│   ├── celery_app.py        # Celery beat/worker
+│   ├── middleware/rate_limit.py
+│   ├── models/              # catalog, specification, commerce, user, rbac, operations, advisor, comparison, pc_builder, notification
+│   ├── routers/             # auth, catalog, commerce, comparison, pc_builder, advisor, admin, employee, payments, invoices, notifications
+│   ├── services/            # token_service (jose), auth_service (bcrypt), payments, inventory, etc.
+│   └── tasks/               # celery tasks
+├── alembic/                 # Migrations (single initial 64079eff7df2)
+├── frontend/                # Next.js 15 (output: standalone) + open-next Cloudflare
+│   └── src/lib/api.ts       # Auth + cart + catalog + admin + payments client
+├── nginx/nginx.conf
+├── docker-compose.yml + Dockerfile
+├── requirements.txt        # runtime (app + docker + celery)
+├── requirements-optional.txt  # ML modules, S3 storage, scraper
+└── scripts/seed.py         # python -m scripts.seed
 ```
 
 ---
 
-## API Endpoints
+## API Endpoints (selected)
 
-### Public
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/v1/catalog/products` | List products |
-| GET | `/api/v1/catalog/products/{slug}` | Product detail |
-| GET | `/api/v1/catalog/search?q=` | Search products |
-| GET | `/api/v1/catalog/autocomplete?q=` | Search suggestions |
-| GET | `/api/v1/catalog/products/{slug}/reviews` | Get reviews |
-| POST | `/api/v1/catalog/products/{slug}/reviews` | Submit review |
-| POST | `/api/v1/commerce/cart/items` | Add to cart |
-| GET | `/api/v1/commerce/cart` | View cart |
-| POST | `/api/v1/commerce/checkout` | Place order |
-| POST | `/api/v1/commerce/orders/track` | Track order |
-| POST | `/api/v1/compare/add` | Add to comparison |
-| GET | `/api/v1/compare/current` | View comparison |
-| POST | `/api/v1/pc-builder/check-compatibility` | Check build |
-| POST | `/api/v1/advisor/recommend` | Get AI advice |
+**Public:** `GET /api/v1/catalog/products`, `GET /products/{slug}`, `GET /search`, `GET /autocomplete`, `GET /ai-search`, `POST /commerce/cart/items`, `POST /commerce/checkout`, `POST /advisor/recommend`, `GET /health`
 
-### Auth Required
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/v1/auth/register` | Create account |
-| POST | `/api/v1/auth/login` | Login |
-| GET | `/api/v1/auth/me` | Current user |
+**Auth:** `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/forgot-password` (no token leak), `POST /auth/reset-password`
 
-### Admin Required
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/v1/admin/dashboard` | Dashboard stats |
-| GET/POST | `/api/v1/admin/products` | List / create products |
-| PUT/DELETE | `/api/v1/admin/products/{id}` | Update / delete product |
-| GET/PUT | `/api/v1/admin/orders` | List / update orders |
-| GET/POST | `/api/v1/admin/coupons` | List / create coupons |
-| PUT | `/api/v1/admin/coupons/{id}` | Update coupon |
-| GET | `/api/v1/admin/users` | List users |
-| GET/POST | `/api/v1/admin/delivery-zones` | List / create zones |
-| PUT | `/api/v1/admin/delivery-zones/{id}` | Update zone |
-| POST | `/api/v1/admin/upload-image` | Upload product image |
-| DELETE | `/api/v1/admin/images/{id}` | Delete image |
+**Admin (JWT + role):** `GET /admin/analytics`, CRUD `brands/categories/products/coupons/delivery-zones`, `POST /admin/upload-image` (streamed 5MB, magic-byte), `GET /admin/orders`, `PUT /orders/{id}/status`
+
+**Commerce extras:** `GET /invoices/{order_number}`, `POST /invoices/{order_number}/generate` (PDF), `POST /payments/initiate/{order_number}`, `POST /payments/callback/{gateway}`, `GET /notifications`
+
+Full interactive reference: `http://localhost:8000/docs`
 
 ---
 
-## Coupons (Seeded)
+## Coupons (seeded)
 
-| Code | Discount | Min. Order | Expires |
-|------|----------|------------|---------|
-| `WELCOME10` | 10% off | ৳0 | 2026-12-31 |
-| `FLAT500` | ৳500 off | ৳5,000 | 2026-12-31 |
-| `TECH20` | 20% off | ৳10,000 | 2026-06-30 |
+Seeded demo coupons (`scripts/seed_catalog.py` → `COUPONS`):
+
+| Code | Discount | Min Order | Cap |
+|------|----------|-----------|-----|
+| `TECH10` | 10% | ৳0 | — |
+| `WELCOME500` | ৳500 off | ৳5,000 | — |
+| `GAMING15` | 15% | ৳2,000 | ৳3,000 |
+| `FREESHIP` | ৳120 off | ৳1,500 | — |
+| `FESTIVE20` | 20% | ৳10,000 | ৳5,000 |
+
+Coupon validation checks the active flag, start/end window, usage limit, minimum
+order and maximum discount. Expired/not-yet-active/inactive codes are rejected
+with HTTP 400 — they never reach order creation.
+
+---
+
+## Security Notes
+
+- `JWT_SECRET_KEY` required in production (`docker-compose.yml: JWT_SECRET_KEY:?`); `python-jose` verifies signature + exp, no hard-coded fallback.
+- `bcrypt` mandatory — SHA256 fallback removed.
+- `forgot-password` always returns same message, never leaks reset token.
+- Admin credentials are configurable (`SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`); the seeded demo password is flagged at seed time.
+- `POST /api/v1/auth/bootstrap-admin` requires `BOOTSTRAP_TOKEN`, works only while no admin exists, and returns 404 when the token is unset.
+- 500 responses return `{"detail": "Internal server error"}`; exception text/tracebacks are only included when `DEBUG=true`. Full tracebacks always go to the server log.
+- Uploads: streamed, 5MB cap, MIME + magic-byte validated, canonical extension from detected MIME.
+- CORS: explicit origins + `allow_origin_regex=https://.*\.vercel\.app`, no wildcard literal.
+- Cookies: `httponly` + `samesite=lax` + `secure` in prod.
+- LIKE filters escape `%`/`_`/`\` (prevents wildcard DoS).
+- Payments default to sandbox (`PAYMENT_SANDBOX_MODE=true`); a gateway with no credentials configured returns a clear 400 instead of failing mid-transaction.
 
 ---
 
 ## Troubleshooting
 
-**Port already in use**
 ```bash
-# Kill existing processes on port 8000/3000
-# Windows:
+# Port in use (Windows)
 netstat -ano | findstr :8000
 taskkill /PID <PID> /F
-```
 
-**Database issues — reset everything**
-```bash
+# Reset SQLite DB (SQLite is the default — no Postgres needed)
 del techcommerce.db
-python scripts/seed.py
-```
-
-**Frontend not loading**
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-**Backend import errors**
-```bash
-pip install -r requirements.txt
+python -m scripts.seed
+# Or via Docker (SQLite volume):
+docker compose down -v && docker compose up --build
+# Postgres volume (if using postgres profile):
+docker compose --profile postgres down -v
 ```
 
 ---
