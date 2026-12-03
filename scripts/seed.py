@@ -180,7 +180,11 @@ def seed():
         db.commit()
         print("[OK] Created spec templates for laptops, phones, monitors, processors, GPUs")
 
-        # ── Sample Products ──
+        # ── Sample Products (opt-in) ──
+        # The shipped catalog comes from data/catalog.json (source-linked products
+        # with real photographs). These generated placeholders are only installed
+        # when explicitly requested, so a default seed contains no invented
+        # products, prices or stock.
         products_data = [
             # Laptops
             {
@@ -450,7 +454,8 @@ def seed():
         ]
 
         created = 0
-        for p in products_data:
+        _install_generated = os.getenv("SEED_GENERATED_PRODUCTS", "").strip().lower() in {"1", "true", "yes"}
+        for p in products_data if _install_generated else []:
             if db.query(Product).filter(Product.slug == p["slug"]).first():
                 continue
 
@@ -486,7 +491,10 @@ def seed():
             created += 1
 
         db.commit()
-        print(f"[OK] Created {created} sample products")
+        if _install_generated:
+            print(f"[OK] Created {created} generated sample products")
+        else:
+            print("[--] Generated sample products skipped (set SEED_GENERATED_PRODUCTS=1 to include)")
 
         # ── Delivery Zones ──
         zones = [

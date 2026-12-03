@@ -36,6 +36,7 @@ except Exception:
     _notifications_router = None
 
 import logging
+import mimetypes as _mimetypes
 import time
 from contextlib import asynccontextmanager
 
@@ -144,7 +145,14 @@ if _invoices_router is not None:
 if _notifications_router is not None:
     app.include_router(_notifications_router.router)
 
-# Serve uploaded files
+# Serve uploaded files.
+# Register the image types explicitly: Windows installations have no .webp
+# mapping in the system MIME database, so StaticFiles would serve WebP product
+# photos as text/plain and browsers would refuse to render them.
+_mimetypes.add_type("image/webp", ".webp")
+_mimetypes.add_type("image/svg+xml", ".svg")
+_mimetypes.add_type("image/avif", ".avif")
+
 uploads_dir = Path(__file__).parent / "uploads"
 uploads_dir.mkdir(exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")

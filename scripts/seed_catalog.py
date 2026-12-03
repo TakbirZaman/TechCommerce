@@ -29,7 +29,6 @@ from core.database import SessionLocal
 from core.models.catalog import Brand, Category
 from core.models.commerce import (
     Coupon,
-    DeliveryZone,
     Order,
     OrderItem,
     OrderStatus,
@@ -2134,31 +2133,29 @@ def _seed_orders(db, products, zones):
 
 
 def seed_catalog(db=None):
-    """Entry point — call after scripts/seed.py base seeding (or standalone)."""
+    """Entry point — call after scripts/seed.py base seeding (or standalone).
+
+    Installs the checked-in sourced catalog snapshot (data/catalog.json) with its
+    bundled product photographs. No network access, no generated products, no
+    invented prices/stock/reviews. Products are created with stock_quantity=0 so
+    an operator sets real inventory; the storefront still lists them.
+    """
     owns_db = db is None
     if owns_db:
         db = SessionLocal()
     try:
-        print("\n=== Catalog seeding: products, reviews, coupons, orders ===")
-        brands = _ensure_brands(db)
+        print("\n=== Sourced catalog seeding ===")
+        _ensure_brands(db)
         cats = {c.slug: c for c in db.query(Category).all()}
         if not cats:
             print("[!!] No categories found — run base seed first")
             return
         _ensure_templates(db, cats)
-        svg_count = write_placeholder_svgs()
-        print(f"[OK] {svg_count} category placeholder SVGs written to uploads/products/")
         _seed_spec_options(db, cats)
 
-        total, per_category, new_products = _seed_products(db, cats, brands)
-        _backfill_existing_products(db, cats)
-
-        zones = db.query(DeliveryZone).filter(DeliveryZone.is_active == True).all()  # noqa: E712
-        _seed_reviews(db, new_products)
-        _seed_coupons(db)
-        _seed_orders(db, new_products, zones)
-
-        print(f"[DONE] Catalog seeding complete — {total} products added")
+        from scripts.seed_real_catalog import seed_real_catalog
+        total = seed_real_catalog(db)
+        print(f"[DONE] Sourced catalog ready — {total} products")
     finally:
         if owns_db:
             db.close()
