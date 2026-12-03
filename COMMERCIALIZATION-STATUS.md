@@ -77,7 +77,8 @@ packages and now skips cleanly instead of erroring.
 - `scripts/build_release.py` — reproducible archive builder with guards
 - `requirements-optional.txt`, `tests/test_coupons.py`, `tests/test_release_hardening.py`
 
-**Git:** committed as `0aa35bf` on `release/v1.0.0-commercial` (not pushed).
+**Git:** commits `0aa35bf`, `f99d94d`, `5e409fe` on `release/v1.0.0-commercial`
+(not pushed). 303 files changed vs `main`.
 
 ---
 
@@ -86,7 +87,7 @@ packages and now skips cleanly instead of erroring.
 | # | Blocker | Why it needs you | What to do |
 |---|---|---|---|
 | B1 | **Push the release branch** | I never push without approval. | `git push -u origin release/v1.0.0-commercial` (or ask me to prepare the exact command) |
-| B2 | **Merge decision** | Local `main` has ~320 uncommitted-file equivalents now committed to the release branch; merging needs your call. | `git diff main..release/v1.0.0-commercial --stat`, then merge |
+| B2 | **Merge decision** | The release branch carries 303 changed files (includes previously uncommitted platform work). Merging needs your call. | `git diff main..release/v1.0.0-commercial --stat`, then merge |
 | B3 | **Product screenshots** | Needs a running stack + your visual approval. Shot list is ready. | Approve a local run; I capture with a headless browser |
 | B4 | **Pricing sign-off** | Pricing is a commercial decision, not a technical one. | Review `docs/commercial/PRICING.md` ($79 / $149 recommended), confirm or adjust |
 | B5 | **Marketplace accounts** | Account creation, KYC, payout setup, legal acceptance, publishing. | I will not create accounts, accept agreements, or publish. Provide an authorized session or do it yourself |
