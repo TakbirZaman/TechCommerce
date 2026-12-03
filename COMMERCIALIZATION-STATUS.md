@@ -45,12 +45,14 @@ evidence (test run, build, clean install).
 | Gate | Result |
 |---|---|
 | Backend tests, clean Python 3.12 venv from `requirements.txt` | **229 passed, 1 skipped** |
+| Backend tests, extracted from the release ZIP | **229 passed, 1 skipped** |
 | Lint (`ruff check .`) | **clean** |
 | Frontend production build | **green, 22 routes** |
 | Clean install: seed from empty DB | **1,089 products, 3,021 reviews, 5 coupons, 48 orders** |
-| Clean install: live API smoke | health, catalog, AI search, advisor, auth (401/200), admin RBAC (401 vs 200), cart → checkout → coupon → invoice PDF → order tracking — all OK |
-| Secret scan of tracked files | no `.env`, no `*.db` tracked; secrets only via env |
-| Payments | sandbox by default; unconfigured gateway returns a clear 400 (verified) |
+| Clean install from ZIP: live API smoke | health, catalog, AI search, advisor, auth (401/200), admin RBAC (401 vs 200), cart → checkout → coupon → invoice PDF → order tracking — all OK |
+| Security spot checks (from ZIP) | `bootstrap-admin` → 404, admin without token → 401, wrong password → 401 |
+| Secret scan of tracked files + archive | no `.env`, no `*.db`, no uploads, no `node_modules` |
+| Release archive | `dist/TechCommerce-1.0.0.zip` — 332 files, 2.28 MB |
 
 The 1 skipped test is `test_train_ranker.py`, which needs the optional ML
 packages and now skips cleanly instead of erroring.
@@ -68,9 +70,14 @@ packages and now skips cleanly instead of erroring.
 - `docs/commercial/PRICING.md`
 - `docs/commercial/MARKETPLACE-LISTINGS.md`
 - `docs/commercial/SCREENSHOTS-CHECKLIST.md`
+- `docs/commercial/README.md` (index)
 - `CHANGELOG.md` → `[1.0.0]` section
 - `LICENSE` (MIT)
+- `dist/TechCommerce-1.0.0.zip` — 332 files, 2.28 MB, verified clean
+- `scripts/build_release.py` — reproducible archive builder with guards
 - `requirements-optional.txt`, `tests/test_coupons.py`, `tests/test_release_hardening.py`
+
+**Git:** committed as `0aa35bf` on `release/v1.0.0-commercial` (not pushed).
 
 ---
 
@@ -79,12 +86,13 @@ packages and now skips cleanly instead of erroring.
 | # | Blocker | Why it needs you | What to do |
 |---|---|---|---|
 | B1 | **Push the release branch** | I never push without approval. | `git push -u origin release/v1.0.0-commercial` (or ask me to prepare the exact command) |
-| B2 | **Merge decision** | Local `main` has ~220 uncommitted files from earlier work; merging needs your call. | Review branch diff, then merge |
-| B3 | **Product screenshots** | Needs a running stack + your visual approval; I can capture them if you approve a local run. | See `SCREENSHOTS-CHECKLIST.md` |
-| B4 | **Pricing sign-off** | Pricing is a commercial decision, not a technical one. | Review `PRICING.md`, confirm or adjust |
-| B5 | **Marketplace accounts** | Account creation, identity/KYC, payout setup, legal acceptance, publishing. | I will not create accounts, accept agreements, or publish. Provide authorized session or do it yourself |
+| B2 | **Merge decision** | Local `main` has ~320 uncommitted-file equivalents now committed to the release branch; merging needs your call. | `git diff main..release/v1.0.0-commercial --stat`, then merge |
+| B3 | **Product screenshots** | Needs a running stack + your visual approval. Shot list is ready. | Approve a local run; I capture with a headless browser |
+| B4 | **Pricing sign-off** | Pricing is a commercial decision, not a technical one. | Review `docs/commercial/PRICING.md` ($79 / $149 recommended), confirm or adjust |
+| B5 | **Marketplace accounts** | Account creation, KYC, payout setup, legal acceptance, publishing. | I will not create accounts, accept agreements, or publish. Provide an authorized session or do it yourself |
 | B6 | **Live payment gateway credentials** | bKash/Nagad/SSLCommerz merchant onboarding is your legal identity. | Only needed to sell *through* the store, not to sell the product |
 | B7 | **Demo catalogue content** | Seeded products/reviews are synthetic samples. | Confirm you are selling the *platform*, not the sample catalogue |
+| B8 | **Support email + refund wording** | Required fields on every marketplace listing. | Supply both; they are the last blank fields in `MARKETPLACE-LISTINGS.md` |
 
 ## 6. Known limitations (disclose on listings — do not overclaim)
 
@@ -100,7 +108,14 @@ packages and now skips cleanly instead of erroring.
 
 ## 7. Next actions (safe, in order)
 
-1. Capture screenshots (needs approval for a local run).
-2. Export a clean ZIP without `node_modules/`, `.next/`, `.git/`, `*.db`.
-3. Push branch + open PR (needs approval).
-4. Publish listing drafts on Gumroad / Codester (needs your account).
+1. **B3** — approve a local run so screenshots can be captured (13 shots, list ready).
+2. **B4/B8** — confirm price and supply support email + refund wording.
+3. **B1** — approve the push; then open a PR from `release/v1.0.0-commercial`.
+4. **B5** — create/authorize marketplace accounts; I then hand over the ready
+   listing copy in `MARKETPLACE-LISTINGS.md`.
+5. Re-run `python scripts/build_release.py` after any code change — it takes
+   seconds and re-verifies the archive.
+
+Nothing above is blocked on technical work: the code, tests, archive and
+listing material are finished. Every remaining item is a decision or an
+account action that belongs to you.
