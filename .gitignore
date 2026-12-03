@@ -18,6 +18,13 @@ frontend/out/
 scripts/.scrape_cache/
 .opencode/
 
+# Runtime uploads: keep only the shipped category placeholder art. User uploads
+# and generated invoice PDFs are runtime state, not part of the product.
+uploads/products/*
+!uploads/products/cat-*.svg
+uploads/invoices/
+uploads/.gitkeep
+
 # Build artifacts
 *.pyc
 __pycache__/
