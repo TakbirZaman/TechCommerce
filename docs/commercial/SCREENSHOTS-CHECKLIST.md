@@ -26,7 +26,7 @@ cd frontend && npm run dev
   after scaling)
 - Zoom: 100 %
 - Use a **clean profile** — no extensions, no bookmarks bar
-- Seed the demo catalog first so dashboards and charts have data
+- Seed the sourced catalog (python -m scripts.seed) before shooting product pages
 - Sign in as admin for admin shots, and use a separate window for storefront shots
 - Hide personal data: no real email addresses in the customer list, no real
   order names. The seeded demo data is already synthetic — keep it that way.
@@ -72,7 +72,7 @@ cd frontend && npm run dev
 - **Never** fabricate a screenshot with mockups or design tools. Marketplace
   reviewers compare screenshots to the actual install; mismatches get items
   rejected and refunded.
-- **Never** show real customer data. Synthetic seed data only.
+- **Never** show real customer data. Use the bundled sourced catalog only.
 - **Do** show prices, stock counts and order numbers — real-looking detail sells.
 - **Do** keep the same theme/zoom across all shots so the set looks like one
   product.

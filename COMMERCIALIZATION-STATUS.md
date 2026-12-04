@@ -1,8 +1,46 @@
 # Commercialization Status — TechCommerce
 
 **Owner:** Takbir Zaman Bhuiyan
-**Branch:** `release/v1.0.0-commercial` (local, not pushed)
+**Branch:** `release/v1.1.0-sourced` (local, not pushed)
 **Last updated:** 2026-12-03
+
+---
+
+## 0. Live deployment diagnosis (2026-12-03)
+
+Reported symptom: `https://techcommerce-frontend-kappa.vercel.app/` — no products.
+
+**Verified findings (live, not inferred):**
+
+| Check | Result |
+|---|---|
+| Frontend | HTTP 200, renders; calls `https://techcommerce-api.onrender.com` |
+| `/products` page | **"0 products found"** |
+| Backend `/health` | `{"status":"ok","database":"up"}` — DB reachable but **empty** |
+| `/api/v1/catalog/products`, `/brands`, `/categories` | 0 / 0 / 0 |
+| `POST /auth/login` `admin@gmail.com`/`admin123` | 401 — admin never created (seed died before it) |
+| `POST /auth/bootstrap-admin` | 404 — hardened build present |
+| `POST /auth/seed` | 404 — route absent |
+| Deployed OpenAPI | **63 paths** (release has 108) — old build: no `/seed`, `/payments`, `/invoices`, `/notifications`, `/employee` |
+
+**Root cause.** GitHub `main` (`1b7a491`) is missing **9 modules its own code
+imports**, so the app cannot start and startup seeding always dies:
+
+```
+core.middleware.rate_limit, core.models.rbac, core.models.operations,
+core.models.notification, core.services.permissions,
+core.services.inventory_service, core.services.notification_service,
+core.services.bottleneck_service, core.services.comparison_scoring
+```
+
+There are also **two diverged lines of work on the remote**: `main` (2026-10-08)
+and `feature/sourced-product-catalog` (2026-10-20, newer — sourcing the real
+catalog). The release branch was never pushed, so production still runs an older,
+broken build. Verified: release branch has **0** missing modules.
+
+**Resolution in this session.** Built `release/v1.1.0-sourced` = verified release
+branch + the newer sourced catalog, with its blockers fixed. A one-line deploy
+from this branch replaces the empty store with 90 real products and photos.
 
 ---
 
@@ -34,6 +72,9 @@ evidence (test run, build, clean install).
 | 7 | **MEDIUM (docs)** | README documented coupon codes that do not exist (`WELCOME10`, `FLAT500`, `TECH20`) and the wrong seed command → every buyer's first checkout attempt fails. | Corrected to the 5 real seeded coupons; `python -m scripts.seed` | live checkout with `TECH10` |
 | 8 | **LOW** | Deprecated `@app.on_event("startup")`, duplicated the lifespan init, plus a per-request "products table exists" check on *every* request. | Removed; lifespan is the single init path | full suite + live smoke |
 | 9 | **LOW** | README claimed MIT licence but no `LICENSE` file existed (blocks marketplace review on several platforms). | Added `LICENSE` (MIT, © 2026 Takbir Zaman Bhuiyan) | — |
+| 10 | **CRITICAL (live)** | Production storefront shows **0 products**. GitHub `main` is missing 9 imported `core` modules → app cannot start → startup seed always dies → empty DB. | Release branch carries all 30 imported modules (0 missing); catalog seeded from a checked-in snapshot | 231 tests, clean-install seed, live API check |
+| 11 | **HIGH (live)** | `seed_real_catalog.py` read JSON with the platform default encoding → `UnicodeDecodeError` on Windows; and imported the scraper (`httpx`+`bs4`), so seeding failed with "beautifulsoup4 is required" on a normal install. | Explicit `encoding="utf-8"`; local `slugify`/`deterministic_sku` (identical output, asserted) | `test_catalog_snapshot.py` |
+| 12 | **MEDIUM (live)** | WebP/SVG served as `text/plain` on Windows → browsers refuse to render product photos. | Registered `image/webp`, `image/svg+xml`, `image/avif` at startup | live MIME check |
 
 ### Verified and dismissed (not defects)
 - **56 active products with zero stock returning 400 "Insufficient stock".** Correct behaviour: the storefront card shows *Out of Stock* and the product page disables *Add to Cart*. Business data (samples deplete stock), not a code bug.
@@ -44,18 +85,24 @@ evidence (test run, build, clean install).
 
 | Gate | Result |
 |---|---|
-| Backend tests, clean Python 3.12 venv from `requirements.txt` | **229 passed, 1 skipped** |
-| Backend tests, extracted from the release ZIP | **229 passed, 1 skipped** |
+| Backend tests, clean Python 3.12 venv from `requirements.txt` | **231 passed, 1 skipped** |
+| Backend tests, extracted from the release ZIP | **229 passed, 1 skipped** (v1.0.0 archive) |
 | Lint (`ruff check .`) | **clean** |
 | Frontend production build | **green, 22 routes** |
-| Clean install: seed from empty DB | **1,089 products, 3,021 reviews, 5 coupons, 48 orders** |
+| Clean install: seed from empty DB | **90 sourced products, 90 verified photos, 0 invented reviews/orders** |
 | Clean install from ZIP: live API smoke | health, catalog, AI search, advisor, auth (401/200), admin RBAC (401 vs 200), cart → checkout → coupon → invoice PDF → order tracking — all OK |
-| Security spot checks (from ZIP) | `bootstrap-admin` → 404, admin without token → 401, wrong password → 401 |
-| Secret scan of tracked files + archive | no `.env`, no `*.db`, no uploads, no `node_modules` |
-| Release archive | `dist/TechCommerce-1.0.0.zip` — 332 files, 2.28 MB |
+| Sourced catalog (clean DB, `requirements.txt` only) | seed installs 90 products + 90 photos; `/products` returns 90; AI search returns results |
+| Security spot checks | `bootstrap-admin` → 404, admin without token → 401, wrong password → 401 |
+| Secret scan of tracked files + archive | no `.env`, no `*.db`, no runtime uploads, no `node_modules` |
+| Release archive | `dist/TechCommerce-1.1.0.zip` — 427 files, 3.70 MB |
 
 The 1 skipped test is `test_train_ranker.py`, which needs the optional ML
 packages and now skips cleanly instead of erroring.
+
+> Note: the product catalog is now **sourced** (90 real listings with verified
+> photos) rather than generated. Products seed with `stock_quantity=0` — set
+> real inventory before accepting orders. The demo coupons are still seeded by
+> `scripts/seed_catalog.py`; the sourced path does not create reviews or orders.
 
 ---
 
@@ -73,12 +120,14 @@ packages and now skips cleanly instead of erroring.
 - `docs/commercial/README.md` (index)
 - `CHANGELOG.md` → `[1.0.0]` section
 - `LICENSE` (MIT)
-- `dist/TechCommerce-1.0.0.zip` — 332 files, 2.28 MB, verified clean
+- `dist/TechCommerce-1.1.0.zip` — 427 files, 3.70 MB, verified clean
+- `data/catalog.json` + `uploads/products/catalog/` — 90 sourced products, 90 photos
+- `scripts/seed_real_catalog.py`, `scripts/refresh_catalog.py`, `tests/test_catalog_snapshot.py`
 - `scripts/build_release.py` — reproducible archive builder with guards
 - `requirements-optional.txt`, `tests/test_coupons.py`, `tests/test_release_hardening.py`
 
-**Git:** commits `0aa35bf`, `f99d94d`, `5e409fe` on `release/v1.0.0-commercial`
-(not pushed). 303 files changed vs `main`.
+**Git:** branch `release/v1.1.0-sourced`; commits `0aa35bf`, `f99d94d`, `5e409fe`,
+`4c6fe65` (v1.0.0), then `a501b09` (sourced catalog). Not pushed.
 
 ---
 
@@ -86,18 +135,23 @@ packages and now skips cleanly instead of erroring.
 
 | # | Blocker | Why it needs you | What to do |
 |---|---|---|---|
-| B1 | **Push the release branch** | I never push without approval. | `git push -u origin release/v1.0.0-commercial` (or ask me to prepare the exact command) |
-| B2 | **Merge decision** | The release branch carries 303 changed files (includes previously uncommitted platform work). Merging needs your call. | `git diff main..release/v1.0.0-commercial --stat`, then merge |
-| B3 | **Product screenshots** | Needs a running stack + your visual approval. Shot list is ready. | Approve a local run; I capture with a headless browser |
-| B4 | **Pricing sign-off** | Pricing is a commercial decision, not a technical one. | Review `docs/commercial/PRICING.md` ($79 / $149 recommended), confirm or adjust |
-| B5 | **Marketplace accounts** | Account creation, KYC, payout setup, legal acceptance, publishing. | I will not create accounts, accept agreements, or publish. Provide an authorized session or do it yourself |
-| B6 | **Live payment gateway credentials** | bKash/Nagad/SSLCommerz merchant onboarding is your legal identity. | Only needed to sell *through* the store, not to sell the product |
-| B7 | **Demo catalogue content** | Seeded products/reviews are synthetic samples. | Confirm you are selling the *platform*, not the sample catalogue |
-| B8 | **Support email + refund wording** | Required fields on every marketplace listing. | Supply both; they are the last blank fields in `MARKETPLACE-LISTINGS.md` |
+| B1 | **Push the release branch** | I never push without approval. **This is the fix for the empty live store.** | `git push -u origin release/v1.1.0-sourced`, then redeploy the API from it |
+| B2 | **Merge decision — two diverged branches** | `main` (2026-10-08) and `feature/sourced-product-catalog` (2026-10-20) both exist on the remote; the release branch contains both plus fixes. | Review, then fast-forward `main` to the release branch |
+| B3 | **Set inventory** | Sourced products seed with `stock_quantity=0` (real retailer listings, not warehouse stock). | Set real stock in `/admin/products`, or the store shows everything out of stock |
+| B4 | **Create the admin on the live DB** | The live DB has no admin (seed died). Seeding alone will not restore it if products already exist. | Set `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` in Render, redeploy, then run `python -m scripts.seed` once |
+| B5 | **Product screenshots** | Needs a running stack + your visual approval. Shot list is ready. | Approve a local run; I capture with a headless browser |
+| B6 | **Pricing sign-off** | Pricing is a commercial decision, not a technical one. | Review `docs/commercial/PRICING.md` ($79 / $149 recommended), confirm or adjust |
+| B7 | **Marketplace accounts** | Account creation, KYC, payout setup, legal acceptance, publishing. | I will not create accounts, accept agreements, or publish. Provide an authorized session or do it yourself |
+| B8 | **Live payment gateway credentials** | bKash/Nagad/SSLCommerz merchant onboarding is your legal identity. | Only needed to sell *through* the store, not to sell the product |
+| B9 | **Support email + refund wording** | Required fields on every marketplace listing. | Supply both; they are the last blank fields in `MARKETPLACE-LISTINGS.md` |
 
 ## 6. Known limitations (disclose on listings — do not overclaim)
 
-- Reviews, orders and customer accounts in the seed are **synthetic demo data**.
+- The catalog is **sourced** (90 real retailer listings with verified photos), not
+  generated. Reviews and sample orders are no longer seeded; a default install
+  has none.
+- Product prices are retailer reference prices captured at `observed_at`; they are
+  not a live price feed. Products seed with `stock_quantity=0`.
 - Catalog scraper imports pricing snapshots; it is not a live price feed.
 - No automated email delivery: password reset generates the token but requires
   your SMTP/transactional-email adapter.
@@ -105,18 +159,20 @@ packages and now skips cleanly instead of erroring.
   behind multiple workers).
 - Payment callbacks are implemented with server-side verification, but each
   gateway needs merchant credentials and a sandbox pass before go-live.
-- Frontend ships with a single demo admin account; no multi-tenant isolation.
+- Single-tenant; no multi-tenant isolation.
 
 ## 7. Next actions (safe, in order)
 
-1. **B3** — approve a local run so screenshots can be captured (13 shots, list ready).
-2. **B4/B8** — confirm price and supply support email + refund wording.
-3. **B1** — approve the push; then open a PR from `release/v1.0.0-commercial`.
-4. **B5** — create/authorize marketplace accounts; I then hand over the ready
-   listing copy in `MARKETPLACE-LISTINGS.md`.
-5. Re-run `python scripts/build_release.py` after any code change — it takes
-   seconds and re-verifies the archive.
+1. **B1** — approve the push of `release/v1.1.0-sourced`; redeploy the API from it.
+   This is what fixes the empty live store.
+2. **B4/B3** — after the redeploy: seed once, then set real stock in the admin panel.
+3. **B5** — approve a local run so screenshots can be captured (13 shots, ready).
+4. **B6/B9** — confirm price and supply support email + refund wording.
+5. **B7** — create/authorize marketplace accounts; listing copy is ready in
+   `MARKETPLACE-LISTINGS.md`.
+6. Re-run `python scripts/build_release.py` after any code change — seconds, and
+   it re-verifies the archive.
 
-Nothing above is blocked on technical work: the code, tests, archive and
-listing material are finished. Every remaining item is a decision or an
-account action that belongs to you.
+Nothing above is blocked on technical work: the code, catalog, tests, archive and
+listing material are finished. Every remaining item is a decision or an account
+action that belongs to you.

@@ -47,7 +47,7 @@ Seeded coupons: `TECH10`, `WELCOME500`, `GAMING15`, `FREESHIP`, `FESTIVE20`.
 | Automated tests (clean Python 3.12 venv) | **229 passed, 1 skipped** |
 | Lint (`ruff check .`) | clean |
 | Frontend production build | green, 22 routes |
-| Clean install (empty DB → seed → serve) | 1,089 products, 3,021 reviews, 5 coupons, 48 orders |
+| Clean install (empty DB → seed → serve) | 90 sourced products + 90 verified photos |
 | Live smoke test | health, catalog, AI search, advisor, auth, admin RBAC, cart → checkout → coupon → invoice → tracking |
 | Secret scan | no `.env`, no `*.db` in the package |
 
@@ -60,7 +60,7 @@ The one skipped test is the optional ML ranker test; it runs after installing
 
 Disclosed deliberately — do not ship a listing that contradicts this list.
 
-1. Demo products, reviews, orders and customers are **synthetic samples**.
+1. The catalog is sourced (90 real retailer listings with verified photos). Products seed with zero stock; reviews and orders are not seeded.
 2. **No email delivery out of the box** — password reset issues a token; connect
    an SMTP/transactional-email provider to send it.
 3. **Rate limiting is per process** — effective on a single API instance.

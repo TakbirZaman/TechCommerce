@@ -145,7 +145,7 @@ Configure and create the database:
 
 ```bash
 cp .env.example .env        # then edit JWT_SECRET_KEY + SEED_ADMIN_*
-python -m scripts.seed      # creates ./techcommerce.db with a demo catalog
+python -m scripts.seed      # creates ./techcommerce.db with the 90-product sourced catalog
 ```
 
 Start the API:

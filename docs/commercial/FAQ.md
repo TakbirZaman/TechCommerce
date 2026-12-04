@@ -9,7 +9,7 @@ answer is in "Known limitations" at the bottom.
 
 **What exactly do I get?**
 Full source code: FastAPI backend (`core/`, `main.py`), Next.js frontend
-(`frontend/`), database models and Alembic migrations, a demo catalog generator,
+(`frontend/`), database models and Alembic migrations, a 90-product sourced catalog snapshot with verified photos,
 229 automated tests, Docker and Render deployment configuration, and the full
 documentation set (installation, deployment, user manual, FAQ, changelog).
 
@@ -81,7 +81,7 @@ seed prints a warning while it is in use.
 The database was not seeded. Run `python -m scripts.seed` (or
 `docker compose exec backend python -m scripts.seed`).
 
-**Do I have to use the demo products?**
+**Do I have to use the bundled products?**
 No. Delete them from `/admin/products` or drop the database and start empty. The
 seed only fills empty tables; it never overwrites your data.
 
@@ -179,7 +179,7 @@ so your own developer (or a contractor) can extend it.
 
 ## Known limitations (read before buying)
 
-1. **Demo data is synthetic.** Seeded products, reviews, orders and customers are
+1. **Bundled catalog is sourced, not synthetic.** It holds 90 real retailer listings with verified photos; prices are reference prices at the recorded observation time and products seed with zero stock.
    generated samples, not real transactions.
 2. **No email delivery out of the box.** Password reset issues a token; you must
    connect a mail provider.

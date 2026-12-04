@@ -102,13 +102,13 @@ checkout with a coupon, invoice and tracking — is part of the release process.
 #### What you get
 
 Full source code (backend + frontend), database schema and migrations, seed
-generator for a demo catalog, test suite, Docker and Render deployment configs,
+90-product sourced catalog snapshot with verified photos, test suite, Docker and Render deployment configs,
 and the complete documentation set. **MIT licensed — use it commercially, modify
 it, ship it.**
 
 #### Honest limitations
 
-Reviews and orders in the demo catalog are synthetic samples. Email delivery for
+The bundled catalog is 90 sourced retailer listings with reference prices and zero stock (set your own inventory). Email delivery for
 password resets needs your SMTP provider. Rate limiting is per-process. Payment
 gateways require your own merchant credentials. This is a single-tenant platform,
 not a SaaS with tenant isolation.

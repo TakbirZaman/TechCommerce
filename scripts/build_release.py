@@ -70,7 +70,7 @@ ALWAYS_INCLUDE = {
 
 # Runtime uploads: keep only the shipped category placeholder art. User uploads
 # and generated invoice PDFs are runtime state, not part of the product.
-UPLOADS_KEEP_PATTERN = re.compile(r"^uploads/products/cat-[a-z0-9-]+\.svg$")
+UPLOADS_KEEP_PATTERN = re.compile(r"^uploads/products/(cat-[a-z0-9-]+\.svg|catalog/[0-9a-f]{20}\.webp)$")
 
 # Needed to run; must be present or the build aborts.
 REQUIRED = [
@@ -93,6 +93,9 @@ REQUIRED = [
     "frontend/package.json",
     "frontend/src/lib/api.ts",
     "scripts/seed.py",
+    "scripts/seed_real_catalog.py",
+    "data/catalog.json",
+    "data/legacy_demo_skus.json",
 ]
 
 # A packaged file matching these is a hard failure.

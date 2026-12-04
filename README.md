@@ -7,7 +7,7 @@ A full-stack e-commerce platform built with **FastAPI + Next.js** featuring AI-p
 ## Features
 
 ### Storefront
-- **Product Catalog** — 1,100+ products across 15 categories with images, specs, reviews (generated catalog; the scraper can import more)
+- **Product Catalog** — 90 source-linked products across 15 categories with verified product photos, specs and BDT prices (the scraper and importers can extend it)
 - **Search & Autocomplete** — Instant search with escaped ILIKE, rate-limited, magic-byte validated uploads
 - **AI Search** — Natural-language parser (`/api/v1/catalog/ai-search`) with graceful filter relaxation
 - **Product Reviews** — Star ratings and verified reviews
@@ -86,7 +86,7 @@ docker compose up --build
 ### 3b. Local dev (without Docker — SQLite, no Postgres needed)
 ```bash
 pip install -r requirements.txt
-python -m scripts.seed        # creates ./techcommerce.db (~1,100 generated products)
+python -m scripts.seed        # creates ./techcommerce.db with the 90-product sourced catalog
 python -m uvicorn main:app --host 0.0.0.0 --port 8000
 # New terminal:
 cd frontend && npm install && npm run dev

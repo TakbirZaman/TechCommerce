@@ -107,7 +107,7 @@ LICENCE
 MIT — use it commercially, modify it, ship it. Copyright notice must stay.
 
 HONEST LIMITATIONS
-• Demo products/reviews/orders are synthetic samples
+• Bundled catalog is 90 sourced listings with reference prices and zero stock; set your own inventory
 • Email delivery (password reset, order mail) needs your SMTP provider
 • Rate limiting is per-process (single instance); use Redis for multi-instance
 • Payment gateways need your own merchant credentials

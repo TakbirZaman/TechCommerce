@@ -50,7 +50,7 @@ returning zero results. Covered by 63 parser/database tests.
 | Per-category specification templates | Shipped | 15 categories |
 | Typed spec values + numeric backfill | Shipped | enables numeric filtering |
 | Brand and category management | Shipped | admin CRUD |
-| Demo catalog generator | Shipped | ~1,100 products, 3,021 reviews, deterministic + idempotent |
+| Sourced catalog snapshot | Shipped | 90 source-linked products, 90 verified photos, hash-checked, idempotent |
 | Retailer scraper (Bangladesh) | Provision | `scripts/scrape_bd.py`, needs `requirements-optional.txt`; respects rate limits |
 | Product importers | Provision | `scripts/import_products.py`, `scripts/import_icecat.py` (Icecat needs an API key) |
 | Image uploads | Shipped | 5 MB cap, streamed, MIME + magic-byte validated |

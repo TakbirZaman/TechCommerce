@@ -5,6 +5,58 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2026-12-03 — Sourced catalog
+
+Replaces the generated demo catalog with **90 source-linked products** that have
+real, verified product photographs, and fixes the reasons the live deployment
+was serving an empty store.
+
+### Added
+- `data/catalog.json` — 90 products across all 15 categories, each with a
+  Startech listing URL, BDT price, specs, `observed_at` timestamp and a bundled
+  photograph whose SHA-256 is recorded in the snapshot.
+- `uploads/products/catalog/` — 90 verified WebP product photos.
+- `scripts/seed_real_catalog.py` — installs the snapshot, validates every record
+  and photo hash **before** touching the database, retires seeded placeholders,
+  and preserves operator prices, stock, status and replaced galleries.
+- `scripts/refresh_catalog.py` — regenerates the snapshot from source.
+- `tests/test_catalog_snapshot.py` — photo integrity, provenance and
+  non-destructive re-seed coverage.
+
+### Changed
+- A default `python -m scripts.seed` now installs **only** the sourced catalog.
+  Generated placeholder products, reviews and sample orders are opt-in via
+  `SEED_GENERATED_PRODUCTS=1`. This means a default install contains no invented
+  products, prices, stock, reviews or orders.
+- Products are seeded with `stock_quantity=0` (a retailer listing does not
+  establish warehouse stock) — set real inventory before taking orders.
+
+### Fixed
+- **`main` could not start.** Nine modules the committed code imports were never
+  committed: `core.middleware.rate_limit`, `core.models.rbac`,
+  `core.models.operations`, `core.models.notification`, `core.services.permissions`,
+  `core.services.inventory_service`, `core.services.notification_service`,
+  `core.services.bottleneck_service`, `core.services.comparison_scoring`. The
+  deployed API (`techcommerce-api.onrender.com`) was an older build whose startup
+  seed died on the missing modules, leaving the catalog empty. This release
+  carries all 30 imported `core` modules (verified: 0 missing).
+- `seed_real_catalog.py` read snapshot JSON with the platform default encoding,
+  raising `UnicodeDecodeError` on Windows. Now `encoding="utf-8"`.
+- `seed_real_catalog.py` imported `scripts.scrape_bd`, which requires `httpx` and
+  `beautifulsoup4`; a normal install therefore failed to seed at all with
+  "beautifulsoup4 is required". `slugify`/`deterministic_sku` are now local with
+  identical output (asserted by the snapshot test).
+- WebP and SVG files were served as `text/plain` on Windows (no system MIME
+  mapping), so browsers refused to render product photos. `image/webp`,
+  `image/svg+xml` and `image/avif` are now registered at startup.
+
+### Verification
+- `pytest -q`: **231 passed, 1 skipped**; `ruff check .` clean.
+- Clean install (empty DB, only `requirements.txt`): seed installs 90 products
+  with 90 photos, 0 reviews, 0 orders.
+- Live: products list returns 90, `/uploads/...webp` serves `image/webp`,
+  AI search returns results.
+
 ## [1.0.0] — 2026-12-03 — Commercial release
 
 First packaged, commercially distributable release. Verified with a clean

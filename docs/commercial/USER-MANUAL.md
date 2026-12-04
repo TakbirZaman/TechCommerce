@@ -143,7 +143,7 @@ full admin rights. Requests created by staff are reviewed by an admin at
 | Bulk import products | `python scripts/import_products.py` or `scripts/scrape_bd.py` (needs `requirements-optional.txt`) |
 | Change my admin password | `/admin/customers` → your account → reset password |
 | See why a request failed | server log (tracebacks stay server-side, not in the browser) |
-| Reset the demo catalog | `python -m scripts.seed` after deleting `techcommerce.db` |
+| Reset the catalog | `python -m scripts.seed` after deleting `techcommerce.db` |
 
 ---
 
@@ -185,6 +185,6 @@ should expect:
 - Password-reset emails are not delivered out of the box — the reset token is
   generated but you must connect an SMTP/transactional-email provider.
 - Rate limiting is per process, so it is effective on a single API instance.
-- The demo catalog is synthetic sample data; replace it with your own products.
+- The bundled catalog is sourced (90 real listings with verified photos) with zero stock; set real inventory before selling.
 - Payment gateways need your own merchant credentials and a sandbox test before
   going live.
