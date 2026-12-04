@@ -1,12 +1,48 @@
 # Commercialization Status — TechCommerce
 
 **Owner:** Takbir Zaman Bhuiyan
-**Branch:** `release/v1.1.0-sourced` (local, not pushed)
-**Last updated:** 2026-12-03
+**Branch:** `main` — **merged and pushed** (commit `f404d0c`)
+**Last updated:** 2026-12-04
 
 ---
 
-## 0. Live deployment diagnosis (2026-12-03)
+## 0a. Merge completed (2026-12-04)
+
+Authorised by the owner to take the best action:
+
+- `release/v1.1.0-sourced` fast-forwarded into **`main`** (no merge commit, no
+  conflicts) and pushed: `1b7a491 → f404d0c`.
+- `release/v1.0.0-commercial` and `release/v1.1.0-sourced` both pushed and now
+  identical to `main`.
+- **`render.yaml` deploys from `main`**, so the next API deploy picks up the fix:
+  9 restored modules, the 90-product sourced catalog, working seeding, correct
+  photo MIME types.
+
+### Additional defects found by running the real storefront
+
+| # | Severity | Defect | Fix |
+|---|---|---|---|
+| 13 | **HIGH** | Sourced products seeded `stock_quantity=0` → every add-to-cart returned *"Insufficient stock"*; **no order could ever be placed**. The store was browse-only. | `DEMO_STOCK_PER_PRODUCT` (default 10); `0` keeps a browse-only catalog |
+| 14 | **HIGH** | The sourced seed path no longer created coupons → the documented checkout example `TECH10` failed with *"Invalid coupon code"*. | Demo coupons seeded again (configuration, not fabricated activity) |
+| 15 | **MEDIUM** | `LOW_STOCK_THRESHOLD = 10` while products carry 10 units → dashboard showed **all 90 products as "needs restock"**. | Threshold now 5 |
+
+### Verified on the running application (not just tests)
+
+| Flow | Result |
+|---|---|
+| `/products` | 24 cards rendered, **24/24 photos loaded** |
+| Product detail | Title, brand, ৳165,000, "In Stock (9 available)", photo, specs |
+| Cart → checkout with `TECH10` | Order `TC2026000001`, ৳165,000 → **৳148,560** |
+| Invoice | PDF `200 application/pdf` |
+| Order tracking | `pending`, correct total |
+| Admin login → dashboard | `POST /auth/login 200` + `GET /auth/me 200`; dashboard shows 90 products, 1 order, 1 customer, analytics charts |
+| Photo MIME | `image/webp` (was `text/plain` on Windows) |
+
+**Tests:** 233 passed, 1 skipped. **Lint:** clean.
+
+---
+
+## 0b. Live deployment diagnosis (2026-12-03)
 
 Reported symptom: `https://techcommerce-frontend-kappa.vercel.app/` — no products.
 
@@ -23,8 +59,8 @@ Reported symptom: `https://techcommerce-frontend-kappa.vercel.app/` — no produ
 | `POST /auth/seed` | 404 — route absent |
 | Deployed OpenAPI | **63 paths** (release has 108) — old build: no `/seed`, `/payments`, `/invoices`, `/notifications`, `/employee` |
 
-**Root cause.** GitHub `main` (`1b7a491`) is missing **9 modules its own code
-imports**, so the app cannot start and startup seeding always dies:
+**Root cause.** GitHub `main` (`1b7a491`) was missing **9 modules its own code
+imports**, so the app could not start and startup seeding always died:
 
 ```
 core.middleware.rate_limit, core.models.rbac, core.models.operations,
@@ -33,14 +69,13 @@ core.services.inventory_service, core.services.notification_service,
 core.services.bottleneck_service, core.services.comparison_scoring
 ```
 
-There are also **two diverged lines of work on the remote**: `main` (2026-10-08)
+There were also **two diverged lines of work on the remote**: `main` (2026-10-08)
 and `feature/sourced-product-catalog` (2026-10-20, newer — sourcing the real
-catalog). The release branch was never pushed, so production still runs an older,
-broken build. Verified: release branch has **0** missing modules.
+catalog). The release branch was never pushed, so production still ran an older,
+broken build. Verified after merge: **0** missing modules.
 
-**Resolution in this session.** Built `release/v1.1.0-sourced` = verified release
-branch + the newer sourced catalog, with its blockers fixed. A one-line deploy
-from this branch replaces the empty store with 90 real products and photos.
+**Resolution.** `main` now contains the verified release branch, the newer
+sourced catalog, and fixes for every blocker found.
 
 ---
 
@@ -89,12 +124,12 @@ evidence (test run, build, clean install).
 | Backend tests, extracted from the release ZIP | **229 passed, 1 skipped** (v1.0.0 archive) |
 | Lint (`ruff check .`) | **clean** |
 | Frontend production build | **green, 22 routes** |
-| Clean install: seed from empty DB | **90 sourced products, 90 verified photos, 0 invented reviews/orders** |
+| Clean install: seed from empty DB | **90 sourced products, 90 photos, 10 demo units each, 5 coupons** |
 | Clean install from ZIP: live API smoke | health, catalog, AI search, advisor, auth (401/200), admin RBAC (401 vs 200), cart → checkout → coupon → invoice PDF → order tracking — all OK |
 | Sourced catalog (clean DB, `requirements.txt` only) | seed installs 90 products + 90 photos; `/products` returns 90; AI search returns results |
 | Security spot checks | `bootstrap-admin` → 404, admin without token → 401, wrong password → 401 |
 | Secret scan of tracked files + archive | no `.env`, no `*.db`, no runtime uploads, no `node_modules` |
-| Release archive | `dist/TechCommerce-1.1.0.zip` — 427 files, 3.70 MB |
+| Release archive | `dist/TechCommerce-1.2.0.zip` - 427 files, 3.71 MB |
 
 The 1 skipped test is `test_train_ranker.py`, which needs the optional ML
 packages and now skips cleanly instead of erroring.
@@ -120,14 +155,16 @@ packages and now skips cleanly instead of erroring.
 - `docs/commercial/README.md` (index)
 - `CHANGELOG.md` → `[1.0.0]` section
 - `LICENSE` (MIT)
-- `dist/TechCommerce-1.1.0.zip` — 427 files, 3.70 MB, verified clean
+- `dist/TechCommerce-1.2.0.zip` - 427 files, 3.71 MB, verified clean
 - `data/catalog.json` + `uploads/products/catalog/` — 90 sourced products, 90 photos
 - `scripts/seed_real_catalog.py`, `scripts/refresh_catalog.py`, `tests/test_catalog_snapshot.py`
 - `scripts/build_release.py` — reproducible archive builder with guards
 - `requirements-optional.txt`, `tests/test_coupons.py`, `tests/test_release_hardening.py`
 
-**Git:** branch `release/v1.1.0-sourced`; commits `0aa35bf`, `f99d94d`, `5e409fe`,
-`4c6fe65` (v1.0.0), then `a501b09` (sourced catalog). Not pushed.
+**Git:** `main` at `f404d0c`, pushed to GitHub. Branches
+`release/v1.0.0-commercial` and `release/v1.1.0-sourced` are pushed and equal to
+`main`. Live deployment: **Render deploys from `main`**, so a redeploy picks up
+every fix above.
 
 ---
 
@@ -135,15 +172,17 @@ packages and now skips cleanly instead of erroring.
 
 | # | Blocker | Why it needs you | What to do |
 |---|---|---|---|
-| B1 | **Push the release branch** | I never push without approval. **This is the fix for the empty live store.** | `git push -u origin release/v1.1.0-sourced`, then redeploy the API from it |
-| B2 | **Merge decision — two diverged branches** | `main` (2026-10-08) and `feature/sourced-product-catalog` (2026-10-20) both exist on the remote; the release branch contains both plus fixes. | Review, then fast-forward `main` to the release branch |
-| B3 | **Set inventory** | Sourced products seed with `stock_quantity=0` (real retailer listings, not warehouse stock). | Set real stock in `/admin/products`, or the store shows everything out of stock |
-| B4 | **Create the admin on the live DB** | The live DB has no admin (seed died). Seeding alone will not restore it if products already exist. | Set `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` in Render, redeploy, then run `python -m scripts.seed` once |
-| B5 | **Product screenshots** | Needs a running stack + your visual approval. Shot list is ready. | Approve a local run; I capture with a headless browser |
-| B6 | **Pricing sign-off** | Pricing is a commercial decision, not a technical one. | Review `docs/commercial/PRICING.md` ($79 / $149 recommended), confirm or adjust |
-| B7 | **Marketplace accounts** | Account creation, KYC, payout setup, legal acceptance, publishing. | I will not create accounts, accept agreements, or publish. Provide an authorized session or do it yourself |
-| B8 | **Live payment gateway credentials** | bKash/Nagad/SSLCommerz merchant onboarding is your legal identity. | Only needed to sell *through* the store, not to sell the product |
-| B9 | **Support email + refund wording** | Required fields on every marketplace listing. | Supply both; they are the last blank fields in `MARKETPLACE-LISTINGS.md` |
+| B1 | **Redeploy the API on Render** | I have no authorised access to your Render dashboard, and deploying is an external action you asked me to stop at. `main` is ready. | Render → `techcommerce-api` → **Manual Deploy → Deploy latest commit** |
+| B2 | **Create the live admin** | The live database has no admin. Seeding will not create one unless `SEED_ADMIN_*` is set. | Render → Environment → set `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` (12+ chars) → redeploy → the start command seeds once |
+| B3 | **Set real stock** | Products seed with 10 demo units each. | `/admin/products` → set real inventory before selling, or set `DEMO_STOCK_PER_PRODUCT=0` and add stock yourself |
+| B4 | **Product screenshots** | Needs your visual approval of the store. Shot list is ready. | Review the running app; I can capture the 13 shots on request |
+| B5 | **Pricing sign-off** | Pricing is a commercial decision, not a technical one. | Review `docs/commercial/PRICING.md` ($79 / $149 recommended), confirm or adjust |
+| B6 | **Marketplace accounts** | Account creation, KYC, payout setup, legal acceptance, publishing. | Provide an authorised session or do it yourself; listing copy is ready |
+| B7 | **Live payment gateway credentials** | bKash/Nagad/SSLCommerz merchant onboarding is your legal identity. | Only needed to sell *through* the store, not to sell the product |
+| B8 | **Support email + refund wording** | Required fields on every marketplace listing. | Supply both; they are the last blank fields in `MARKETPLACE-LISTINGS.md` |
+
+> B2 matters: after the redeploy the store will show 90 products, but nobody can
+> log into `/admin` until an admin exists or `SEED_ADMIN_*` is set.
 
 ## 6. Known limitations (disclose on listings — do not overclaim)
 
