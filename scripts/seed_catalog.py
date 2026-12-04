@@ -2153,6 +2153,11 @@ def seed_catalog(db=None):
         _ensure_templates(db, cats)
         _seed_spec_options(db, cats)
 
+        # Coupons are store configuration, not fabricated activity: a fresh
+        # install needs working discount codes so the documented checkout flow
+        # (and the admin coupon screen) is usable immediately.
+        _seed_coupons(db)
+
         from scripts.seed_real_catalog import seed_real_catalog
         total = seed_real_catalog(db)
         print(f"[DONE] Sourced catalog ready — {total} products")

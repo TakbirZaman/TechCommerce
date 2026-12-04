@@ -56,3 +56,35 @@ def test_seed_is_repeatable_and_preserves_operator_data(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM product_reviews").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 0
         assert db.execute("SELECT is_active FROM products WHERE sku='TC-TST-DMO-99999'").fetchone()[0] == 0
+
+
+def _seed_into(db_path, extra_env=None):
+    env = {**os.environ, "DATABASE_URL": f"sqlite:///{db_path}", **(extra_env or {})}
+    subprocess.run([sys.executable, "scripts/seed.py"], cwd=ROOT, env=env,
+                   check=True, capture_output=True, text=True)
+    return env
+
+
+def test_products_seed_with_demo_stock_so_checkout_works(tmp_path):
+    """A fresh install must be buyable out of the box, not browse-only."""
+    db_path = tmp_path / "stock.db"
+    env = {**os.environ}
+    env.pop("DEMO_STOCK_PER_PRODUCT", None)
+    _seed_into(db_path, {"DEMO_STOCK_PER_PRODUCT": ""})
+    with sqlite3.connect(db_path) as db:
+        total = db.execute("SELECT COUNT(*) FROM products WHERE is_active=1").fetchone()[0]
+        in_stock = db.execute(
+            "SELECT COUNT(*) FROM products WHERE is_active=1 AND stock_quantity-reserved_stock>0"
+        ).fetchone()[0]
+    assert total == len(load_snapshot())
+    assert in_stock == total, "every seeded product should be orderable"
+
+
+def test_demo_stock_can_be_disabled_for_browse_only(tmp_path):
+    """DEMO_STOCK_PER_PRODUCT=0 seeds a browse-only catalog for real-inventory stores."""
+    db_path = tmp_path / "nostock.db"
+    _seed_into(db_path, {"DEMO_STOCK_PER_PRODUCT": "0"})
+    with sqlite3.connect(db_path) as db:
+        assert db.execute(
+            "SELECT COUNT(*) FROM products WHERE is_active=1 AND stock_quantity>0"
+        ).fetchone()[0] == 0

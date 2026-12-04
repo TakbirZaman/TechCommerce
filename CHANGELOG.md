@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] — 2026-12-04 — Storefront is buyable out of the box
+
+Follow-up to 1.1.0 after exercising the running store end to end.
+
+### Changed
+- A fresh seed now gives each sourced product `DEMO_STOCK_PER_PRODUCT` units
+  (default 10) instead of zero, so the storefront, cart and checkout work
+  immediately after installation. Set `DEMO_STOCK_PER_PRODUCT=0` for a
+  browse-only catalog and fill real inventory through the admin panel.
+- Demo coupons are seeded again on the sourced path. Coupons are store
+  configuration, not fabricated activity, and the documented checkout flow
+  (`TECH10`) depends on them.
+- Low-stock threshold reduced from 10 to 5. With 10 units per product the
+  dashboard previously reported all 90 products as "needs restock", which is
+  alarming and not actionable.
+
+### Verification
+- End-to-end against the running app: 90 products listed, product photo served
+  as `image/webp`, add to cart, checkout with `TECH10` (BDT 165,000 → 148,560),
+  invoice PDF generated, order tracked, admin login + dashboard (90 products,
+  order and customer counts, analytics), product detail shows "In Stock
+  (9 available)" after the order.
+- `pytest -q`: 233 passed, 1 skipped; `ruff check .` clean.
+- New tests: demo stock enabled by default, and `DEMO_STOCK_PER_PRODUCT=0`
+  producing a browse-only catalog.
+
 ## [1.1.0] — 2026-12-03 — Sourced catalog
 
 Replaces the generated demo catalog with **90 source-linked products** that have

@@ -29,7 +29,7 @@ from core.models.user import AuditLog, User, UserRole
 from core.services.auth_service import hash_password
 from core.services.token_service import verify_token
 
-LOW_STOCK_THRESHOLD = 10
+LOW_STOCK_THRESHOLD = 5
 
 
 def get_current_admin_user(request: Request, db: Session = Depends(get_db)) -> User:

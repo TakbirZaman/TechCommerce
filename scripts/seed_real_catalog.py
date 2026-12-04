@@ -1,6 +1,7 @@
 ﻿"""Install the checked-in catalog snapshot without network or invented stock."""
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -9,6 +10,12 @@ from core.models.specification import Product, ProductImage, ProductSpecificatio
 
 ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOT = ROOT / "data" / "catalog.json"
+
+# A retailer listing does not establish our own warehouse stock, so the snapshot
+# carries no inventory figure. `DEMO_STOCK_PER_PRODUCT` (default 10) gives a fresh
+# install a working storefront so cart/checkout can be exercised; set it to 0 to
+# seed a browse-only catalog and fill real stock through the admin panel.
+DEFAULT_DEMO_STOCK = 10
 
 # Locally reimplemented so installing the catalog never imports the scraper
 # (scripts/scrape_bd.py needs httpx + beautifulsoup4, which the web app does
@@ -55,9 +62,21 @@ def load_snapshot(path=SNAPSHOT):
     return data["products"]
 
 
+def _demo_stock() -> int:
+    """Initial stock for a freshly created product (0 disables the demo stock)."""
+    raw = os.getenv("DEMO_STOCK_PER_PRODUCT", "").strip()
+    if not raw:
+        return DEFAULT_DEMO_STOCK
+    try:
+        return max(int(raw), 0)
+    except ValueError:
+        return DEFAULT_DEMO_STOCK
+
+
 def seed_real_catalog(db):
     # Validate every record and asset before making database changes.
     records = load_snapshot()
+    demo_stock = _demo_stock()
     cats = {c.slug: c for c in db.query(Category).all()}
     if set(r["cat_slug"] for r in records) - set(cats):
         raise ValueError("Seed categories before installing the catalog")
@@ -91,8 +110,9 @@ def seed_real_catalog(db):
                 name=item["name"], slug=slug, sku=sku,
                 brand_id=brands[brand_slug].id, category_id=cats[item["cat_slug"]].id,
                 price=item["price"], compare_at_price=item.get("compare_price"),
-                # A retailer listing does not establish our own warehouse stock.
-                stock_quantity=0, is_active=True, is_featured=index % 6 == 0,
+                # Demo stock so a fresh install can complete a cart + checkout.
+                # Operators replace this with real inventory in the admin panel.
+                stock_quantity=demo_stock, is_active=True, is_featured=index % 6 == 0,
                 description=f"{item['name']}. " + "; ".join(
                     f"{k.replace('_', ' ')}: {v}" for k, v in item["specs"].items()
                 ) + f". Reference price in BDT observed {item['observed_at'][:10]}; inventory is managed separately.",
