@@ -28,6 +28,93 @@ jobs:
           JWT_SECRET_KEY: ci-test-secret-key
         run: pytest -q
 
+
+  postgres-production-startup:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: techcommerce
+          POSTGRES_PASSWORD: ci-password
+          POSTGRES_DB: techcommerce
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U techcommerce -d techcommerce"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://techcommerce:ci-password@localhost:5432/techcommerce
+      JWT_SECRET_KEY: ci-only-secret-not-for-production
+      SEED_ADMIN_EMAIL: ci-admin@example.test
+      SEED_ADMIN_PASSWORD: ci-only-admin-password
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install runtime dependencies
+        run: pip install -r requirements.txt
+      - name: Run the production migration and seed sequence on empty Postgres
+        run: |
+          set -euo pipefail
+          alembic upgrade head
+          python -m scripts.seed
+          alembic current
+      - name: Verify seed is safe to rerun
+        run: python -m scripts.seed
+      - name: Verify required initial records
+        run: |
+          python - <<'PY'
+          # Import the complete model registry before querying so string-based
+          # SQLAlchemy relationships (for example Brand -> Product) resolve.
+          import core.models.advisor  # noqa: F401
+          import core.models.catalog  # noqa: F401
+          import core.models.commerce  # noqa: F401
+          import core.models.comparison  # noqa: F401
+          import core.models.notification  # noqa: F401
+          import core.models.operations  # noqa: F401
+          import core.models.pc_builder  # noqa: F401
+          import core.models.rbac  # noqa: F401
+          import core.models.specification  # noqa: F401
+          import core.models.user  # noqa: F401
+          from core.database import SessionLocal
+          from core.models.catalog import Brand, Category
+          from core.models.user import User
+
+          db = SessionLocal()
+          try:
+              assert db.query(User).filter(User.email == "ci-admin@example.test").count() == 1
+              assert db.query(Brand).count() > 0
+              assert db.query(Category).count() > 0
+              print("Postgres schema and seed records verified.")
+          finally:
+              db.close()
+          PY
+      - name: Start the production ASGI server and check health
+        run: |
+          set -euo pipefail
+          gunicorn main:app -k uvicorn.workers.UvicornWorker --workers 1 --bind 127.0.0.1:8000 --timeout 120 --log-level info &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            HEALTH_RESPONSE="$(curl --silent http://127.0.0.1:8000/health || true)"
+            if echo "$HEALTH_RESPONSE" | grep -q '"status":"ok"'; then
+              echo "$HEALTH_RESPONSE"
+              exit 0
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "Gunicorn exited before becoming healthy"
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "API did not become healthy within 60 seconds"
+          exit 1
+
   frontend:
     runs-on: ubuntu-latest
     steps:
