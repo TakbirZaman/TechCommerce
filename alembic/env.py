@@ -31,6 +31,12 @@ target_metadata = Base.metadata
 # same connection the running app would use.
 db_url = os.getenv("DATABASE_URL")
 if db_url:
+    # Render/Heroku may provide postgres:// or postgresql:// URLs. The runtime
+    # engine uses psycopg 3, so normalize the migration URL to the same driver.
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql+psycopg://", 1)
+    elif db_url.startswith("postgresql://") and "+psycopg" not in db_url:
+        db_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
     config.set_main_option("sqlalchemy.url", db_url)
 
 # other values from the config, defined by the needs of env.py,
