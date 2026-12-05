@@ -1,48 +1,54 @@
 # Commercialization Status — TechCommerce
 
 **Owner:** Takbir Zaman Bhuiyan
-**Branch:** `main` — **merged and pushed** (commit `f404d0c`)
-**Last updated:** 2026-12-04
+**Last updated:** 2026-12-05
 
 ---
 
-## 0a. Merge completed (2026-12-04)
+## 0a. LIVE AND WORKING (2026-12-05)
 
-Authorised by the owner to take the best action:
+The production store is deployed and verified end to end:
 
-- `release/v1.1.0-sourced` fast-forwarded into **`main`** (no merge commit, no
-  conflicts) and pushed: `1b7a491 → f404d0c`.
-- `release/v1.0.0-commercial` and `release/v1.1.0-sourced` both pushed and now
-  identical to `main`.
-- **`render.yaml` deploys from `main`**, so the next API deploy picks up the fix:
-  9 restored modules, the 90-product sourced catalog, working seeding, correct
-  photo MIME types.
-
-### Additional defects found by running the real storefront
-
-| # | Severity | Defect | Fix |
-|---|---|---|---|
-| 13 | **HIGH** | Sourced products seeded `stock_quantity=0` → every add-to-cart returned *"Insufficient stock"*; **no order could ever be placed**. The store was browse-only. | `DEMO_STOCK_PER_PRODUCT` (default 10); `0` keeps a browse-only catalog |
-| 14 | **HIGH** | The sourced seed path no longer created coupons → the documented checkout example `TECH10` failed with *"Invalid coupon code"*. | Demo coupons seeded again (configuration, not fabricated activity) |
-| 15 | **MEDIUM** | `LOW_STOCK_THRESHOLD = 10` while products carry 10 units → dashboard showed **all 90 products as "needs restock"**. | Threshold now 5 |
-
-### Verified on the running application (not just tests)
-
-| Flow | Result |
+| Check | Result |
 |---|---|
-| `/products` | 24 cards rendered, **24/24 photos loaded** |
-| Product detail | Title, brand, ৳165,000, "In Stock (9 available)", photo, specs |
-| Cart → checkout with `TECH10` | Order `TC2026000001`, ৳165,000 → **৳148,560** |
-| Invoice | PDF `200 application/pdf` |
-| Order tracking | `pending`, correct total |
-| Admin login → dashboard | `POST /auth/login 200` + `GET /auth/me 200`; dashboard shows 90 products, 1 order, 1 customer, analytics charts |
-| Photo MIME | `image/webp` (was `text/plain` on Windows) |
+| Render deploy `32d4e05` | **live** (every deploy since September had failed) |
+| `https://techcommerce-api.onrender.com` | 89 API paths (was 63) |
+| Products on the live API | **90** |
+| Live storefront `/products` | **24 products rendered, 24/24 photos loaded** |
+| Admin login `/admin/login` | works with `admin@techcommercebd.com` |
+| Live admin dashboard | 90 products, 1 order, 1 customer, `LOW STOCK 0`, analytics |
+| Live checkout with `TECH10` | order `TC2026000001`, ৳165,000 → ৳148,560 |
+| Live invoice | `200 application/pdf`, 2136 bytes |
+| Live product photos | `image/webp` |
 
-**Tests:** 233 passed, 1 skipped. **Lint:** clean.
+**Why it was broken for months:** every Render deploy returned `update_failed`.
+The deploy logs showed `SyntaxError: f-string expression part cannot include a
+backslash` — three LIKE-escape expressions in `core/routers/admin.py` used a
+backslash inside an f-string, legal only from Python 3.12, while the service ran
+`PYTHON_VERSION=3.11`. `main.py` could not even import, so no deploy ever
+reached the seed step.
+
+Four further production-only faults were fixed and verified by simulating the
+live container settings on a cold start:
+
+| # | Fault | Fix |
+|---|---|---|
+| 1 | Python 3.11 f-string backslash `SyntaxError` | `chr()` concatenation, identical output |
+| 2 | BOM (U+FEFF) at byte 0 of `scripts/seed_real_catalog.py` — invalid source on 3.11 | BOM stripped |
+| 3 | `No module named 'core.models.rbac'`: `DATABASE_URL=sqlite:///./techcommerce.db` resolves against the *process cwd*, which on Render is not the app directory | `main.py` anchors a relative SQLite URL to the app root and `chdir`s there before importing |
+| 4 | No `JWT_SECRET_KEY` in the environment | generated once, persisted to `.jwt_secret` (git-ignored), warns |
+| 5 | `SEED_ADMIN_EMAIL` unvalidated → an admin nobody could log in as (reserved TLD like `.test`) | validated at seed time with a clear error |
+
+Startup now also seeds an empty database automatically and records the attempt in
+`.seeded`, so a restart on ephemeral storage does not repeat it.
+
+**Live environment now configured:** `PYTHON_VERSION=3.12.7`,
+`DATABASE_URL`, `FRONTEND_URL`, `JWT_SECRET_KEY`, `SEED_ADMIN_EMAIL`,
+`SEED_ADMIN_PASSWORD`, `DEBUG=false`.
 
 ---
 
-## 0b. Live deployment diagnosis (2026-12-03)
+## 0b. Live deployment diagnosis (2026-12-03 → fixed 2026-12-05)
 
 Reported symptom: `https://techcommerce-frontend-kappa.vercel.app/` — no products.
 
