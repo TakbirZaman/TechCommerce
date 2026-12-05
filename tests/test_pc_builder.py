@@ -235,3 +235,68 @@ def test_bottleneck_service_detects_cpu_limitation_directly():
     from core.services.bottleneck_service import detect_bottleneck
     result = detect_bottleneck("Intel Core i3-1115G4", "RTX 4090", resolution="1080p", workload="programming")
     assert result["concern_level"] == "potential_cpu_limitation"
+
+
+# ---------------------------------------------------------------------------
+# Component suggestions must resolve the REAL seeded category slugs.
+#
+# Regression: the matcher used hardcoded literals ("memory" for RAM, "ssd"/"hdd"
+# for storage, nothing for monitor), while scripts/seed.py creates "ram",
+# "storage" and "monitors". Live, the PC Builder returned zero components for
+# RAM, storage and monitor. The tests above missed it because their fixture
+# categories are named "ram-pcbuilder-test" etc.
+# ---------------------------------------------------------------------------
+
+REAL_CATEGORY_SLUGS = {
+    "cpu": "processors",
+    "motherboard": "motherboards",
+    "ram": "ram",
+    "storage": "storage",
+    "gpu": "graphics-cards",
+    "psu": "power-supplies",
+    "case": "cases",
+    "cooler": "processors",   # no cooler category ships; must not crash
+    "monitor": "monitors",
+}
+
+
+def _seed_real_slug_products(db):
+    db.query(ProductSpecification).delete()
+    db.query(Product).delete()
+    db.query(Category).delete()
+    db.query(Brand).delete()
+    db.commit()
+    brand = Brand(name="RealSlugBrand", slug="realslug-brand")
+    db.add(brand)
+    db.flush()
+    for slug in set(REAL_CATEGORY_SLUGS.values()):
+        cat = Category(name=slug.title(), slug=slug)
+        db.add(cat)
+        db.flush()
+        db.add(
+            Product(
+                sku=f"REAL-{slug}",
+                name=f"{slug} part",
+                slug=f"real-{slug}",
+                brand_id=brand.id,
+                category_id=cat.id,
+                price=5000,
+                stock_quantity=5,
+                is_active=True,
+            )
+        )
+    db.commit()
+
+
+def test_suggestions_resolve_real_seeded_category_slugs():
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        _seed_real_slug_products(db)
+        for component_type in ("cpu", "motherboard", "ram", "storage", "gpu", "psu", "case", "monitor"):
+            resp = client.get(f"/api/v1/pc-builder/suggestions/{component_type}")
+            assert resp.status_code == 200, f"{component_type}: {resp.text}"
+            assert len(resp.json()) >= 1, f"no suggestions for {component_type} using real category slugs"
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)

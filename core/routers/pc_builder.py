@@ -240,28 +240,26 @@ def get_suggested_components(
     ).unique().scalars().all()
     
     for product in products:
-        # Check if product matches the component type by category
-        category_slug = product.category.slug if product.category else ""
-        
-        # Simple matching based on category
-        type_match = False
-        if component_type == "cpu" and "processor" in category_slug.lower():
-            type_match = True
-        elif component_type == "motherboard" and "motherboard" in category_slug.lower():
-            type_match = True
-        elif component_type == "ram" and "memory" in category_slug.lower():
-            type_match = True
-        elif component_type == "storage" and ("ssd" in category_slug.lower() or "hdd" in category_slug.lower()):
-            type_match = True
-        elif component_type == "gpu" and ("graphics" in category_slug.lower() or "gpu" in category_slug.lower()):
-            type_match = True
-        elif component_type == "psu" and "power" in category_slug.lower():
-            type_match = True
-        elif component_type == "case" and "case" in category_slug.lower():
-            type_match = True
-        elif component_type == "cooler" and "cooler" in category_slug.lower():
-            type_match = True
-        
+        # Check if product matches the component type by category.
+        # Category slugs are the ones defined by scripts/seed.py (processors, ram,
+        # storage, graphics-cards, power-supplies, cases, monitors, ...). Match on a
+        # set of accepted tokens per type rather than a single literal so a
+        # renamed or extra catalog category still resolves.
+        category_slug = (product.category.slug or "").lower() if product.category else ""
+
+        COMPONENT_CATEGORY_TOKENS = {
+            "cpu": ("processor", "cpu"),
+            "motherboard": ("motherboard", "mainboard"),
+            "ram": ("ram", "memory"),
+            "storage": ("storage", "ssd", "hdd", "nvme"),
+            "gpu": ("graphics", "gpu", "graphics-card"),
+            "psu": ("power", "psu"),
+            "case": ("case",),
+            "cooler": ("cooler", "cooling"),
+            "monitor": ("monitor", "display"),
+        }
+        type_match = any(tok in category_slug for tok in COMPONENT_CATEGORY_TOKENS.get(component_type, ()))
+
         if not type_match:
             continue
         
