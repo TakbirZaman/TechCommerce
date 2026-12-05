@@ -69,6 +69,18 @@ jobs:
       - name: Verify required initial records
         run: |
           python - <<'PY'
+          # Import the complete model registry before querying so string-based
+          # SQLAlchemy relationships (for example Brand -> Product) resolve.
+          import core.models.advisor  # noqa: F401
+          import core.models.catalog  # noqa: F401
+          import core.models.commerce  # noqa: F401
+          import core.models.comparison  # noqa: F401
+          import core.models.notification  # noqa: F401
+          import core.models.operations  # noqa: F401
+          import core.models.pc_builder  # noqa: F401
+          import core.models.rbac  # noqa: F401
+          import core.models.specification  # noqa: F401
+          import core.models.user  # noqa: F401
           from core.database import SessionLocal
           from core.models.catalog import Brand, Category
           from core.models.user import User
@@ -89,8 +101,9 @@ jobs:
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8000/health; then
-              echo
+            HEALTH_RESPONSE="$(curl --silent http://127.0.0.1:8000/health || true)"
+            if echo "$HEALTH_RESPONSE" | grep -q '"status":"ok"'; then
+              echo "$HEALTH_RESPONSE"
               exit 0
             fi
             if ! kill -0 "$SERVER_PID" 2>/dev/null; then
