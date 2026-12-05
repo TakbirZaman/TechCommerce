@@ -9,10 +9,9 @@ services:
     name: techcommerce-api
     runtime: python
     buildCommand: pip install -r requirements.txt
-    # Migrate + seed, then serve. Seed only fills an empty database, so it is
-    # safe to run on every boot. Set SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD in
-    # the Render dashboard before the first deploy (see docs/DEPLOYMENT.md).
-    startCommand: alembic upgrade head || echo "alembic upgrade failed (continuing)"; python -m scripts.seed || echo "seed failed (continuing)"; gunicorn main:app -k uvicorn.workers.UvicornWorker --workers 2 --bind 0.0.0.0:$PORT --timeout 120 --graceful-timeout 30 --log-level info
+    # Fail deployment startup if migration or seeding fails. Never serve against
+    # an incomplete schema or an uninitialized database.
+    startCommand: alembic upgrade head && python -m scripts.seed && exec gunicorn main:app -k uvicorn.workers.UvicornWorker --workers 2 --bind 0.0.0.0:$PORT --timeout 120 --graceful-timeout 30 --log-level info
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
