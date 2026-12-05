@@ -57,3 +57,7 @@ frontend/.env.development
 .DS_Store
 Thumbs.db
 .vercel
+
+# Deployment bootstrap artifacts (generated at runtime)
+.jwt_secret
+.seeded

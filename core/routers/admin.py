@@ -524,7 +524,7 @@ def list_products(
     )
     
     if search:
-        _pat = f"%{search.replace(chr(92), chr(92)+chr(92)).replace('%','\\%').replace('_','\\_')}%"
+        _pat = "%" + search.replace(chr(92), chr(92)*2).replace(chr(37), chr(92)+chr(37)).replace(chr(95), chr(92)+chr(95)) + "%"
         query = query.filter(Product.name.ilike(_pat, escape="\\"))
     
     total = query.count()
@@ -876,7 +876,7 @@ def list_orders(
         query = query.filter(Order.order_status == status)
     
     if search:
-        _p = f"%{search.replace(chr(92), chr(92)+chr(92)).replace('%','\\%').replace('_','\\_')}%"
+        _p = "%" + search.replace(chr(92), chr(92)*2).replace(chr(37), chr(92)+chr(37)).replace(chr(95), chr(92)+chr(95)) + "%"
         query = query.filter(
             Order.order_number.ilike(_p, escape="\\") |
             Order.guest_name.ilike(_p, escape="\\") |
@@ -1158,7 +1158,7 @@ def list_users(
     query = db.query(User)
     
     if search:
-        _pu = f"%{search.replace(chr(92), chr(92)+chr(92)).replace('%','\\%').replace('_','\\_')}%"
+        _pu = "%" + search.replace(chr(92), chr(92)*2).replace(chr(37), chr(92)+chr(37)).replace(chr(95), chr(92)+chr(95)) + "%"
         query = query.filter(
             User.full_name.ilike(_pu, escape="\\") |
             User.email.ilike(_pu, escape="\\")

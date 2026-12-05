@@ -10,12 +10,39 @@ Architecture:
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+# ---------------------------------------------------------------------------
+# Deployment bootstrap - must run before any project import.
+#
+# A relative SQLite URL (sqlite:///./techcommerce.db) is resolved against the
+# process working directory, which on a hosted container is not the directory
+# holding main.py. Anchor it to the app root so one DATABASE_URL works locally,
+# in Docker and on Render. core.database builds its engine at import time, so
+# this has to happen first.
+# ---------------------------------------------------------------------------
+_APP_ROOT = Path(__file__).resolve().parent
+_seed_db_flag = Path(os.environ.get("SEED_DB_FLAG", _APP_ROOT / ".seeded"))
+if os.environ.get("DATABASE_URL", "").strip() in {"", "sqlite:///./techcommerce.db"}:
+    os.environ["DATABASE_URL"] = f"sqlite:///{(_APP_ROOT / 'techcommerce.db').as_posix()}"
+try:
+    os.chdir(_APP_ROOT)
+except OSError:
+    pass
 
-from core.database import init_db
-from core.routers import admin, advisor, auth, catalog, commerce, comparison, pc_builder
+import logging  # noqa: E402
+import mimetypes as _mimetypes  # noqa: E402
+import time  # noqa: E402
+from contextlib import asynccontextmanager  # noqa: E402
+
+from fastapi import (  # noqa: E402
+    FastAPI,
+    Request,
+)
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+from core.database import init_db  # noqa: E402
+from core.routers import admin, advisor, auth, catalog, commerce, comparison, pc_builder  # noqa: E402
 
 # Optional routers (employee/payments etc. added later) — don't crash if import fails
 try:
@@ -35,14 +62,6 @@ try:
 except Exception:
     _notifications_router = None
 
-import logging
-import mimetypes as _mimetypes
-import time
-from contextlib import asynccontextmanager
-
-from fastapi import Request
-from fastapi.responses import JSONResponse
-
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 _logger = logging.getLogger("techcommerce.access")
 
@@ -53,6 +72,26 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         _logger.warning("init_db failed: %s", e)
     try:
+        import os as _os
+
+        if not _os.environ.get("JWT_SECRET_KEY", "").strip():
+            # Never run a deployment that signs tokens with a blank/default secret.
+            # A persistent secret is generated once and stored beside the app.
+            import secrets as _secrets
+
+            _secret_file = _APP_ROOT / ".jwt_secret"
+            if _secret_file.exists():
+                _os.environ["JWT_SECRET_KEY"] = _secret_file.read_text().strip()
+            else:
+                _generated = _secrets.token_hex(32)
+                _secret_file.write_text(_generated)
+                _os.environ["JWT_SECRET_KEY"] = _generated
+            _logger.warning(
+                "JWT_SECRET_KEY was not set - generated one and stored it at %s. "
+                "Set JWT_SECRET_KEY in the environment for production.",
+                _secret_file,
+            )
+
         from core.database import SessionLocal
         from core.services.permissions import sync_rbac_catalog
         db_rbac = SessionLocal()
@@ -71,10 +110,28 @@ async def lifespan(app: FastAPI):
             user_count = db.query(User).count()
             brand_count = db.query(Brand).count()
             cat_count = db.query(Category).count()
-            if user_count == 0 or brand_count == 0 or cat_count == 0:
-                _logger.info("Catalog empty (users=%s brands=%s cats=%s) — seeding", user_count, brand_count, cat_count)
+            product_count = 0
+            try:
+                from core.models.specification import Product as _Product
+
+                product_count = db.query(_Product).count()
+            except Exception:
+                pass
+            # Seed only an empty database. A flag file records that a seed has been
+            # attempted so a restart on ephemeral storage does not re-seed, and so a
+            # missing admin (e.g. SEED_ADMIN_* unset) cannot trigger repeated work.
+            needs_seed = (user_count == 0 or brand_count == 0 or cat_count == 0 or product_count == 0)
+            if needs_seed and not _seed_db_flag.exists():
+                _logger.info(
+                    "Database empty (users=%s brands=%s cats=%s products=%s) - seeding",
+                    user_count, brand_count, cat_count, product_count,
+                )
                 from scripts.seed import seed
                 seed()
+                try:
+                    _seed_db_flag.write_text("seeded\n")
+                except Exception:
+                    pass
         finally:
             db.close()
     except Exception as e:

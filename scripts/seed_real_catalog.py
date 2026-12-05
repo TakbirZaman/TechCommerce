@@ -1,4 +1,4 @@
-﻿"""Install the checked-in catalog snapshot without network or invented stock."""
+"""Install the checked-in catalog snapshot without network or invented stock."""
 import hashlib
 import json
 import os

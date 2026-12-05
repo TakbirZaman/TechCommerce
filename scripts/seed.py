@@ -37,6 +37,18 @@ def seed():
         # local evaluation and are loudly flagged when used.
         admin_email = os.getenv("SEED_ADMIN_EMAIL", "admin@gmail.com").strip().lower()
         admin_password = os.getenv("SEED_ADMIN_PASSWORD", "admin123")
+        # The login endpoint validates addresses with email-validator, which
+        # rejects reserved TLDs such as .test/.invalid/.localhost. Creating an
+        # admin with such an address produces an account nobody can sign in to,
+        # so fail loudly at seed time instead.
+        try:
+            from email_validator import validate_email as _validate_email
+
+            _validate_email(admin_email, check_deliverability=False)
+        except Exception as _exc:
+            raise ValueError(
+                f"SEED_ADMIN_EMAIL is not a usable email address ({admin_email}): {_exc}"
+            ) from None
         if admin_password == "admin123":
             print(
                 "[WARN] Using the demo admin password. Set SEED_ADMIN_PASSWORD "

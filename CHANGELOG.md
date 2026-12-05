@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] — 2026-12-05 — Deploy actually starts on Render
+
+Every Render deploy since September has failed with `update_failed`, leaving the
+live store on an older build. The cause was environmental, not logical, so tests
+and local runs never surfaced it. Fixed and verified against a simulation of the
+live container settings.
+
+### Fixed
+- **`SyntaxError: f-string expression part cannot include a backslash`.** Three
+  LIKE-escape expressions in `core/routers/admin.py` used a backslash inside an
+  f-string, which only became legal in Python 3.12. The service runs
+  `PYTHON_VERSION=3.11`, so `main.py` failed to import and every deploy died.
+  The escaping now uses `chr()` concatenation with identical output on all
+  supported versions.
+- **BOM in `scripts/seed_real_catalog.py`** (U+FEFF at byte 0) removed; it is not
+  valid Python source on 3.11 and would have broken seeding.
+- **`No module named 'core.models.rbac'` at startup.** The service sets
+  `DATABASE_URL=sqlite:///./techcommerce.db`, and SQLite resolves a relative path
+  against the *process working directory* — on Render that is not the directory
+  containing `main.py`, so the app imported a different (partial) package tree
+  and could not create tables. `main.py` now anchors a relative SQLite URL to the
+  application root and `chdir`s there before importing the app, so one
+  `DATABASE_URL` works locally, in Docker and on Render.
+- **Missing `JWT_SECRET_KEY`** crashed or degraded auth on boot. When it is unset
+  the app now generates a persistent secret, stores it beside the app
+  (`.jwt_secret`, git-ignored) and logs a warning, so tokens survive restarts.
+- **`SEED_ADMIN_EMAIL` had no validation.** An address rejected by the login
+  endpoint (reserved TLD such as `.test`) produced an admin nobody could sign in
+  as. Seeding now validates the address and fails with a clear message.
+
+### Changed
+- Startup seeds an empty database automatically (users, brands, categories or
+  products missing) instead of requiring a manual seed step, and records the
+  attempt in a `.seeded` flag file so restarts on ephemeral storage do not repeat
+  it.
+
+### Verification
+- Simulated the live service settings (different working directory,
+  `DATABASE_URL=sqlite:///./techcommerce.db`, no `JWT_SECRET_KEY`) on a cold
+  start: created the admin, 90 sourced products, 5 coupons, then served
+  `/health`, login and the admin dashboard (`90 products`).
+- Whole codebase parses with `feature_version=(3,11)`: **0 syntax errors**.
+- `pytest -q`: **233 passed, 1 skipped**; `ruff check .` clean.
+
 ## [1.2.0] — 2026-12-04 — Storefront is buyable out of the box
 
 Follow-up to 1.1.0 after exercising the running store end to end.
