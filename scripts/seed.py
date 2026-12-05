@@ -67,7 +67,22 @@ def seed():
             db.commit()
             print(f"[OK] Created admin user ({admin_email})")
         else:
-            print("[--] Admin user already exists")
+            # An existing admin keeps its current password on purpose: re-seeding a
+            # populated database must never reset a live password. Rotating it is
+            # explicit, via SEED_ADMIN_FORCE_PASSWORD on the environment.
+            existing_admin = db.query(User).filter(User.email == admin_email).first()
+            force = os.getenv("SEED_ADMIN_FORCE_PASSWORD", "").strip().lower() in {"1", "true", "yes"}
+            if force:
+                existing_admin.password_hash = hash_password(admin_password)
+                existing_admin.role = UserRole.ADMIN
+                existing_admin.is_active = True
+                db.commit()
+                print(f"[OK] Reset the password for existing admin ({admin_email})")
+            else:
+                print(
+                    "[--] Admin user already exists (password unchanged; "
+                    "set SEED_ADMIN_FORCE_PASSWORD=1 to reset it)"
+                )
 
         # ── Brands ──
         brand_data = [
